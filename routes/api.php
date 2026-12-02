@@ -1,0 +1,131 @@
+<?php
+
+use App\Http\Controllers\Api\{AuthController, CategoryController, InventoryController, ItemTransferController, LocationController, NotificationController, PermissionTreeController, PosController, PosTerminalController, ProductController, PurchaseController, RoleController, SaleController, StockRequestController, StrengthController, SupplierController, TransferController, UserController,PosDraftController};
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->group(function () {
+
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+
+    Route::middleware(['auth:sanctum', 'branch'])->group(function () {
+
+        Route::get('/me', [AuthController::class, 'me']);
+        Route::post('/logout', [AuthController::class, 'logout']);
+
+        // ---- Permission tree + Roles ----
+        Route::get('/permissions/tree', PermissionTreeController::class)
+            ->middleware('permission:settings.roles.view|settings.users.create|settings.users.edit');
+
+        Route::get('/roles', [RoleController::class, 'index'])->middleware('permission:settings.roles.view');
+        Route::middleware('permission:settings.roles.manage')->group(function () {
+            Route::post('/roles', [RoleController::class, 'store']);
+            Route::put('/roles/{role}', [RoleController::class, 'update']);
+            Route::delete('/roles/{role}', [RoleController::class, 'destroy']);
+        });
+
+        // ---- Users ---- (options එක {user} එකට උඩින්)
+        Route::get('/users', [UserController::class, 'index'])->middleware('permission:settings.users.view');
+        Route::get('/users/options', [UserController::class, 'options'])->middleware('permission:settings.users.view|settings.users.create|settings.users.edit');
+        Route::get('/users/{user}', [UserController::class, 'show'])->middleware('permission:settings.users.view');
+        Route::post('/users', [UserController::class, 'store'])->middleware('permission:settings.users.create');
+        Route::put('/users/{user}', [UserController::class, 'update'])->middleware('permission:settings.users.edit');
+        Route::delete('/users/{user}', [UserController::class, 'destroy'])->middleware('permission:settings.users.delete');
+
+        // ---- Categories ----
+        Route::get('/categories', [CategoryController::class, 'index'])->middleware('permission:products.category.view|products.product.view');
+        Route::post('/categories', [CategoryController::class, 'store'])->middleware('permission:products.category.create');
+        Route::put('/categories/{category}', [CategoryController::class, 'update'])->middleware('permission:products.category.edit');
+        Route::delete('/categories/{category}', [CategoryController::class, 'destroy'])->middleware('permission:products.category.delete');
+
+        // ---- Strengths ----
+        Route::get('/strengths', [StrengthController::class, 'index'])->middleware('permission:products.product.view|purchases.purchase.create');
+        Route::post('/strengths', [StrengthController::class, 'store'])->middleware('permission:products.product.create');
+        Route::put('/strengths/{strength}', [StrengthController::class, 'update'])->middleware('permission:products.product.edit');
+        Route::delete('/strengths/{strength}', [StrengthController::class, 'destroy'])->middleware('permission:products.product.delete');
+
+        // ---- Products ----
+        Route::get('/products', [ProductController::class, 'index'])->middleware('permission:products.product.view|purchases.purchase.create');
+        Route::get('/products/{product}', [ProductController::class, 'show'])->middleware('permission:products.product.view');
+        Route::post('/products', [ProductController::class, 'store'])->middleware('permission:products.product.create');
+        Route::put('/products/{product}', [ProductController::class, 'update'])->middleware('permission:products.product.edit');
+        Route::delete('/products/{product}', [ProductController::class, 'destroy'])->middleware('permission:products.product.delete');
+
+        // ---- Suppliers ----
+        Route::get('/suppliers', [SupplierController::class, 'index'])->middleware('permission:suppliers.supplier.view|purchases.purchase.create');
+        Route::post('/suppliers', [SupplierController::class, 'store'])->middleware('permission:suppliers.supplier.create');
+        Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->middleware('permission:suppliers.supplier.edit');
+        Route::delete('/suppliers/{supplier}', [SupplierController::class, 'destroy'])->middleware('permission:suppliers.supplier.delete');
+
+        // ---- Purchases (GRN) ----
+        Route::get('/purchases', [PurchaseController::class, 'index'])->middleware('permission:purchases.purchase.view');
+        Route::get('/purchases/{purchase}', [PurchaseController::class, 'show'])->middleware('permission:purchases.purchase.view');
+        Route::post('/purchases', [PurchaseController::class, 'store'])->middleware('permission:purchases.purchase.create');
+
+        // ---- Inventory (stock + bin card) ----
+        Route::get('/inventory/batches', [InventoryController::class, 'batches'])->middleware('permission:inventory.stock.view');
+        Route::get('/inventory/bin-card/products', [InventoryController::class, 'binCardProducts'])->middleware('permission:inventory.stock.view');
+        Route::get('/inventory/bin-card', [InventoryController::class, 'binCard'])->middleware('permission:inventory.stock.view');
+
+        // ---- POS ---- (catalog, terminals)
+        Route::get('/pos/products', [PosController::class, 'products'])->middleware('permission:pos.sale.create');
+        Route::get('/pos/catalog', [PosController::class, 'catalog'])->middleware('permission:pos.sale.create');
+        Route::get('/pos/catalog/version', [PosController::class, 'catalogVersion'])->middleware('permission:pos.sale.create');
+        Route::get('/pos/terminals', [PosTerminalController::class, 'forPos'])->middleware('permission:pos.sale.create');
+
+        Route::get('/pos/draft', [PosDraftController::class, 'show'])->middleware('permission:pos.sale.create');
+        Route::put('/pos/draft', [PosDraftController::class, 'save'])->middleware('permission:pos.sale.create');
+        Route::delete('/pos/draft', [PosDraftController::class, 'clear'])->middleware('permission:pos.sale.create');
+
+        // ---- POS terminals management ----
+        Route::get('/terminals', [PosTerminalController::class, 'index'])->middleware('permission:inventory.location.view');
+        Route::post('/terminals', [PosTerminalController::class, 'store'])->middleware('permission:inventory.location.create');
+        Route::put('/terminals/{terminal}', [PosTerminalController::class, 'update'])->middleware('permission:inventory.location.edit');
+
+        // ---- Sales ----
+        Route::get('/sales', [SaleController::class, 'index'])->middleware('permission:pos.sale.view');
+        Route::get('/sales/{sale}', [SaleController::class, 'show'])->middleware('permission:pos.sale.view');
+        Route::post('/sales', [SaleController::class, 'store'])->middleware('permission:pos.sale.create');
+        Route::post('/sales/{sale}/void', [SaleController::class, 'void'])->middleware('permission:pos.sale.void');
+
+        // ---- Locations (warehouses & branches) ----
+        Route::get('/locations', [LocationController::class, 'index'])->middleware('permission:inventory.location.view');
+        Route::post('/locations', [LocationController::class, 'store'])->middleware('permission:inventory.location.create');
+        Route::put('/locations/{location}', [LocationController::class, 'update'])->middleware('permission:inventory.location.edit');
+
+        // ---- TGN (Warehouse → Showroom) ---- (destinations, available-batches {transfer} එකට උඩින්)
+        Route::get('/tgn', [TransferController::class, 'index'])->middleware('permission:inventory.tgn.view');
+        Route::get('/tgn/destinations', [TransferController::class, 'destinations'])->middleware('permission:inventory.tgn.create');
+        Route::get('/tgn/available-batches', [TransferController::class, 'availableBatches'])->middleware('permission:inventory.tgn.create');
+        Route::get('/tgn/{transfer}', [TransferController::class, 'show'])->middleware('permission:inventory.tgn.view');
+        Route::post('/tgn', [TransferController::class, 'store'])->middleware('permission:inventory.tgn.create');
+        Route::post('/tgn/{transfer}/accept', [TransferController::class, 'accept'])->middleware('permission:inventory.tgn.accept');
+        Route::post('/tgn/{transfer}/reject', [TransferController::class, 'reject'])->middleware('permission:inventory.tgn.accept');
+        Route::post('/tgn/{transfer}/cancel', [TransferController::class, 'cancel'])->middleware('permission:inventory.tgn.cancel');
+
+        // ---- Item transfers (Showroom ↔ Showroom) ----
+        Route::get('/item-transfers', [ItemTransferController::class, 'index'])->middleware('permission:inventory.itemtransfer.view');
+        Route::get('/item-transfers/destinations', [ItemTransferController::class, 'destinations'])->middleware('permission:inventory.itemtransfer.create');
+        Route::get('/item-transfers/available-batches', [ItemTransferController::class, 'availableBatches'])->middleware('permission:inventory.itemtransfer.create');
+        Route::get('/item-transfers/{transfer}', [ItemTransferController::class, 'show'])->middleware('permission:inventory.itemtransfer.view');
+        Route::post('/item-transfers', [ItemTransferController::class, 'store'])->middleware('permission:inventory.itemtransfer.create');
+        Route::post('/item-transfers/{transfer}/accept', [ItemTransferController::class, 'accept'])->middleware('permission:inventory.itemtransfer.accept');
+        Route::post('/item-transfers/{transfer}/reject', [ItemTransferController::class, 'reject'])->middleware('permission:inventory.itemtransfer.accept');
+        Route::post('/item-transfers/{transfer}/cancel', [ItemTransferController::class, 'cancel'])->middleware('permission:inventory.itemtransfer.cancel');
+
+        // ---- Stock requests (Showroom ↔ Showroom) ---- (static routes {stockRequest} එකට උඩින්)
+        Route::get('/stock-requests/locations', [StockRequestController::class, 'locations'])->middleware('permission:inventory.request.create');
+        Route::get('/stock-requests/products', [StockRequestController::class, 'products'])->middleware('permission:inventory.request.create');
+        Route::get('/stock-requests/availability', [StockRequestController::class, 'availability'])->middleware('permission:inventory.request.create');
+        Route::get('/stock-requests', [StockRequestController::class, 'index'])->middleware('permission:inventory.request.view');
+        Route::get('/stock-requests/{stockRequest}', [StockRequestController::class, 'show'])->middleware('permission:inventory.request.view');
+        Route::post('/stock-requests', [StockRequestController::class, 'store'])->middleware('permission:inventory.request.create');
+        Route::post('/stock-requests/{stockRequest}/fulfil', [StockRequestController::class, 'fulfil'])->middleware('permission:inventory.request.handle');
+        Route::post('/stock-requests/{stockRequest}/reject', [StockRequestController::class, 'reject'])->middleware('permission:inventory.request.handle');
+        Route::post('/stock-requests/{stockRequest}/cancel', [StockRequestController::class, 'cancel'])->middleware('permission:inventory.request.cancel');
+
+        // ---- Notifications ---- (read-all {notification} එකට උඩින්)
+        Route::get('/notifications', [NotificationController::class, 'index']);
+        Route::post('/notifications/read-all', [NotificationController::class, 'readAll']);
+        Route::post('/notifications/{notification}/read', [NotificationController::class, 'read']);
+    });
+});

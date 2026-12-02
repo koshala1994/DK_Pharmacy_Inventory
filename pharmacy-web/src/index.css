@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+html, body, #root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: #f8fafc;
+  color: #0f172a;
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  max-width: none;
+  text-align: left;
+}
+
+/* Receipt / document print */
+#receipt-print { display: none; }
+
+@media print {
+  body > *:not(#receipt-print) { display: none !important; }
+  #receipt-print { display: block !important; }
+  html, body { background: #fff !important; height: auto !important; }
+}
