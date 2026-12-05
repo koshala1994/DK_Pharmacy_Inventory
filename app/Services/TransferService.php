@@ -8,12 +8,13 @@ use App\Models\TransferNote;
 use App\Models\TransferNoteItem;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use App\Models\Product;
 
 class TransferService
 {
     private const PREFIX = ['tgn' => 'TGN', 'item' => 'ITR'];
 
-    // මේ location එකේ stock තියෙන, expire නොවුණු batches (item search එකට)
+    // මේ location එකේ stock තියෙන, expire නොවුණු හැම batch එකක්ම (TGN / Item transfer form වලට)
     public static function availableBatches(int $branchId, string $q = '')
     {
         return ProductBatch::with('product:id,code,name,strength,dosage_form')
@@ -26,8 +27,9 @@ class TransferService
                   ->orWhere('code', 'like', "%$q%")
                   ->orWhere('barcode', 'like', "%$q%");
             }))
+            ->orderBy(Product::select('name')->whereColumn('products.id', 'product_batches.product_id'))
             ->orderBy('expiry_date')->orderBy('id')
-            ->limit(15)->get();
+            ->limit(500)->get();
     }
 
     // Issue: sender ගේ stock එකෙන් අඩු වෙනවා (බඩු ගමන් කරමින්). $items = [['batch_id'=>, 'qty'=>], ...]

@@ -26,6 +26,9 @@ import NewTransfer from './pages/warehouses/NewTransfer'
 import Requests from './pages/requests/Requests'
 import NewRequest from './pages/requests/NewRequest'
 import Terminals from './pages/warehouses/Terminals'
+import Festive from './components/Festive'
+import StockOverview from './pages/inventory/StockOverview'
+import Prescriptions from './pages/sales/Prescriptions'
 
 // permission එක තියෙනවා නම් විතරක් page එක
 const guarded = (perm, path, element) => (
@@ -48,7 +51,9 @@ export default function App() {
   const P = (title) => <Placeholder title={title} />
 
   return (
+
     <BrowserRouter>
+    <Festive />
       <Routes>
         <Route path="/login" element={<Login />} />
 
@@ -58,6 +63,7 @@ export default function App() {
 
             {guarded('pos.sale.create', '/pos', <POS />)}
             {guarded('pos.sale.view', '/sales', <Sales />)}
+            {guarded('pos.prescription.view', '/prescriptions', <Prescriptions />)}
 
             {guarded('products.product.view', '/products', <Products />)}
             {guarded('products.category.view', '/products/categories', <Categories />)}
@@ -69,6 +75,7 @@ export default function App() {
 
             {guarded('inventory.stock.view', '/inventory', <Stock />)}
             {guarded('inventory.stock.view', '/inventory/bin-card', <BinCard />)}
+            {guarded('inventory.stock.view', '/inventory/products', <StockOverview />)}
 
             {guarded('inventory.itemtransfer.view', '/item-transfers', <ItemTransfers />)}
             {guarded('inventory.itemtransfer.create', '/item-transfers/new', <NewItemTransfer />)}

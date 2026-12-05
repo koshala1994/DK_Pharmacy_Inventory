@@ -5,14 +5,18 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\PosTerminal;
+use App\Models\Prescription;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\SaleReturn;
+use App\Models\SaleReturnItem;
 use App\Models\StockMovement;
 use App\Support\CurrentBranch;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class SaleController extends Controller
 {
@@ -36,7 +40,6 @@ class SaleController extends Controller
         $filter($sum);
         $sum->where('status', 'completed');
 
-        // terminal එකක් තෝරලා තිබුණත් අනිත් terminals වල totals පෙන්වන්න
         $grp = Sale::query();
         $filter($grp, false);
         $names = PosTerminal::where('branch_id', $branchId)->get(['id', 'code', 'name'])->keyBy('id');
@@ -50,12 +53,21 @@ class SaleController extends Controller
                 'total' => (float) $r->t,
             ])->values();
 
+        // returns (දිනයට අනුව)
+        $ret = SaleReturn::where('branch_id', $branchId);
+        if ($request->filled('from')) $ret->whereDate('created_at', '>=', $request->query('from'));
+        if ($request->filled('to')) $ret->whereDate('created_at', '<=', $request->query('to'));
+        $returns = (float) $ret->sum('refund_total');
+        $total = (float) $sum->sum('total');
+
         $page = $list->orderByDesc('id')->paginate(15);
 
         return response()->json($page->toArray() + [
             'summary' => [
                 'count' => $sum->count(),
-                'total' => (float) $sum->sum('total'),
+                'total' => $total,
+                'returns' => $returns,
+                'net' => round($total - $returns, 2),
                 'by_terminal' => $byTerminal,
             ],
         ]);
@@ -71,6 +83,7 @@ class SaleController extends Controller
     {
         $data = $request->validate([
             'terminal_id' => 'required|integer',
+            'prescription_id' => 'nullable|integer',
             'items' => 'required|array|min:1',
             'items.*.batch_id' => 'required|integer|distinct',
             'items.*.qty' => 'required|integer|min:1',
@@ -90,6 +103,15 @@ class SaleController extends Controller
             ->where('branch_id', $branchId)->where('is_active', true)->first();
         abort_if(!$terminal, 422, 'POS terminal එක වැරදියි. POS page එක refresh කරලා terminal එක තෝරන්න.');
 
+        // Verify කරපු prescription එකක් නම්
+        $rx = null;
+        if (!empty($data['prescription_id'])) {
+            $rx = Prescription::where('id', $data['prescription_id'])->where('branch_id', $branchId)->first();
+            abort_if(!$rx, 422, 'Prescription එක හොයාගන්න බැහැ.');
+            abort_unless($rx->status === 'verified' && !$rx->sale_id, 422,
+                'Prescription එක verify කරලා නැහැ, නැත්නම් දැනටමත් sale එකකට පාවිච්චි කරලා.');
+        }
+
         $branchCode = Branch::find($branchId)->code;
 
         // හැම sale එකක්ම batches lock කරන්නේ එකම පිළිවෙළට (deadlock වළක්වන්න)
@@ -99,7 +121,7 @@ class SaleController extends Controller
             || (float) ($data['bill_discount_percent'] ?? 0) > 0;
         abort_if($hasDiscount && !$user->can('pos.sale.discount'), 403, 'Discount දෙන්න ඔබට අවසර නැහැ.');
 
-        $sale = DB::transaction(function () use ($data, $items, $user, $branchId, $terminal, $branchCode) {
+        $sale = DB::transaction(function () use ($data, $items, $user, $branchId, $terminal, $branchCode, $rx) {
             $today = now()->toDateString();
             $lines = [];
             $needsRx = false;
@@ -132,7 +154,9 @@ class SaleController extends Controller
                 ];
             }
 
-            abort_if($needsRx && empty($data['rx_verified']), 422, 'Prescription medicines තියෙනවා. Prescription පරීක්ෂා කළා කියලා tick කරන්න.');
+            // Rx medicines: verify කරපු prescription එකක් හෝ අතින් tick එකක් ඕන
+            abort_if($needsRx && empty($data['rx_verified']) && !$rx, 422,
+                'Prescription medicines තියෙනවා. Prescription එක verify කරන්න, නැත්නම් පරීක්ෂා කළා කියලා tick කරන්න.');
 
             // 2) totals
             $gross = round(array_sum(array_column($lines, 'gross')), 2);
@@ -173,7 +197,7 @@ class SaleController extends Controller
                 'payment_ref' => $data['payment_ref'] ?? null,
                 'received_amount' => $received,
                 'change_amount' => $change,
-                'rx_verified' => (bool) ($data['rx_verified'] ?? false),
+                'rx_verified' => (bool) ($data['rx_verified'] ?? false) || (bool) $rx,
                 'status' => 'completed',
             ]);
 
@@ -213,6 +237,13 @@ class SaleController extends Controller
                 ]);
             }
 
+            // 5) Prescription එක මේ sale එකට link (එක sale එකකට විතරයි)
+            if ($rx) {
+                $linked = Prescription::where('id', $rx->id)->whereNull('sale_id')->where('status', 'verified')
+                    ->update(['sale_id' => $sale->id]);
+                abort_if(!$linked, 422, 'Prescription එක දැනටමත් වෙන sale එකකට පාවිච්චි කරලා.');
+            }
+
             return $sale;
         }, 3);   // deadlock උනොත් 3 වතාවක් auto retry
 
@@ -230,6 +261,8 @@ class SaleController extends Controller
         DB::transaction(function () use ($sale, $request, $userId) {
             $s = Sale::with('items')->lockForUpdate()->find($sale->id);
             abort_unless($s->status === 'completed', 422, 'මේ sale එක දැනටමත් void කරලා.');
+            abort_if($s->items->contains(fn ($i) => $i->returned_qty > 0), 422,
+                'Return කරපු items තියෙන sale එකක් void කරන්න බැහැ.');
 
             foreach ($s->items->sortBy('batch_id') as $it) {
                 $batch = ProductBatch::lockForUpdate()->find($it->batch_id);
@@ -256,6 +289,97 @@ class SaleController extends Controller
         }, 3);
 
         return $this->full($sale);
+    }
+
+    // Return (කොටසක් හෝ ඔක්කොම): refund ගණන් කරන්නේ server එකේ
+    public function returnItems(Request $request, Sale $sale)
+    {
+        $data = $request->validate([
+            'items' => 'required|array|min:1',
+            'items.*.sale_item_id' => 'required|integer|distinct',
+            'items.*.qty' => 'required|integer|min:1',
+            'reason' => 'required|string|max:500',
+            'restock' => 'boolean',
+            'refund_method' => 'required|in:cash,card,bank,other',
+        ]);
+
+        abort_unless((int) $sale->branch_id === CurrentBranch::id(), 404);
+
+        $userId = $request->user()->id;
+        $restock = $request->boolean('restock', true);
+        $items = collect($data['items'])->sortBy('sale_item_id')->values()->all();
+
+        $ret = DB::transaction(function () use ($sale, $items, $data, $userId, $restock) {
+            $s = Sale::lockForUpdate()->find($sale->id);
+            abort_unless($s->status === 'completed', 422, 'Void කරපු sale එකකට return කරන්න බැහැ.');
+
+            $pct = (float) $s->bill_discount_percent;
+
+            $ret = SaleReturn::create([
+                'return_no' => 'TMP-' . Str::random(12),
+                'sale_id' => $s->id,
+                'branch_id' => $s->branch_id,
+                'user_id' => $userId,
+                'refund_total' => 0,
+                'refund_method' => $data['refund_method'],
+                'reason' => $data['reason'],
+                'restock' => $restock,
+            ]);
+
+            $total = 0;
+
+            foreach ($items as $it) {
+                $si = SaleItem::where('id', $it['sale_item_id'])->where('sale_id', $s->id)->lockForUpdate()->first();
+                abort_if(!$si, 422, 'Sale item එකක් හොයාගන්න බැහැ.');
+
+                $left = $si->qty - $si->returned_qty;
+                abort_if($it['qty'] > $left, 422, "{$si->product_name}: return කරන්න පුළුවන් උපරිමය {$left} යි.");
+
+                // item discount එක්ක, bill discount එකත් අඩු කරලා
+                $refund = round(((float) $si->line_total / $si->qty) * $it['qty'] * (1 - $pct / 100), 2);
+                $total += $refund;
+
+                $si->increment('returned_qty', $it['qty']);
+
+                SaleReturnItem::create([
+                    'sale_return_id' => $ret->id,
+                    'sale_item_id' => $si->id,
+                    'batch_id' => $si->batch_id,
+                    'product_name' => $si->product_name,
+                    'strength' => $si->strength,
+                    'qty' => $it['qty'],
+                    'refund_amount' => $refund,
+                ]);
+
+                if ($restock) {
+                    $batch = ProductBatch::lockForUpdate()->find($si->batch_id);
+                    $batch->increment('qty_on_hand', $it['qty']);
+
+                    StockMovement::create([
+                        'product_id' => $si->product_id,
+                        'batch_id' => $batch->id,
+                        'branch_id' => $s->branch_id,
+                        'type' => 'sale_return',
+                        'qty' => $it['qty'],
+                        'ref_type' => 'sale',
+                        'ref_id' => $s->id,
+                        'user_id' => $userId,
+                    ]);
+                }
+            }
+
+            $ret->update([
+                'return_no' => 'RET-' . str_pad($ret->id, 6, '0', STR_PAD_LEFT),
+                'refund_total' => round($total, 2),
+            ]);
+
+            return $ret;
+        }, 3);
+
+        return response()->json(
+            $ret->fresh()->load(['items', 'sale:id,invoice_no', 'branch:id,name,address,phone', 'cashier:id,name']),
+            201
+        );
     }
 
     private function full(Sale $sale)

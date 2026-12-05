@@ -117,6 +117,7 @@ class InventoryController extends Controller
             'purchase' => 'Purchase (GRN)', 'sale' => 'Sale', 'sale_void' => 'Sale void',
             'transfer_out' => 'Transfer out', 'transfer_in' => 'Transfer in',
             'transfer_return' => 'Transfer returned',
+            'sale_return' => 'Sale return',
         ];
 
         $balance = $opening;

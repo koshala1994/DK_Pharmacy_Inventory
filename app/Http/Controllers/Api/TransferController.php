@@ -36,7 +36,7 @@ class TransferController extends Controller
         return $this->full($transfer);
     }
 
-    // TGN form එකේ destination dropdown: තමන් හැර හැම active location එකක්ම
+    // TGN form එකේ "To": තමන් හැර හැම active location එකක්ම
     public function destinations()
     {
         return Branch::where('is_active', true)

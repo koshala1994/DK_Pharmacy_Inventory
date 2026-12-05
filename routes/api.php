@@ -1,6 +1,13 @@
 <?php
 
-use App\Http\Controllers\Api\{AuthController, CategoryController, InventoryController, ItemTransferController, LocationController, NotificationController, PermissionTreeController, PosController, PosTerminalController, ProductController, PurchaseController, RoleController, SaleController, StockRequestController, StrengthController, SupplierController, TransferController, UserController,PosDraftController};
+use App\Http\Controllers\Api\{
+    AuthController, CategoryController, HeldSaleController, InventoryController,
+    ItemTransferController, LocationController, NotificationController,
+    PermissionTreeController, PosController, PosDraftController, PosTerminalController,
+    PrescriptionController, ProductController, PurchaseController, RoleController,
+    SaleController, StockOverviewController, StockRequestController, StrengthController,
+    SupplierController, TransferController, UserController
+};
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -61,12 +68,13 @@ Route::prefix('v1')->group(function () {
         Route::get('/purchases/{purchase}', [PurchaseController::class, 'show'])->middleware('permission:purchases.purchase.view');
         Route::post('/purchases', [PurchaseController::class, 'store'])->middleware('permission:purchases.purchase.create');
 
-        // ---- Inventory (stock + bin card) ----
+        // ---- Inventory (stock, bin card, stock by product) ----
         Route::get('/inventory/batches', [InventoryController::class, 'batches'])->middleware('permission:inventory.stock.view');
         Route::get('/inventory/bin-card/products', [InventoryController::class, 'binCardProducts'])->middleware('permission:inventory.stock.view');
         Route::get('/inventory/bin-card', [InventoryController::class, 'binCard'])->middleware('permission:inventory.stock.view');
+        Route::get('/inventory/products', [StockOverviewController::class, 'index'])->middleware('permission:inventory.stock.view');
 
-        // ---- POS ---- (catalog, terminals)
+        // ---- POS ---- (catalog, terminals, draft, held bills)
         Route::get('/pos/products', [PosController::class, 'products'])->middleware('permission:pos.sale.create');
         Route::get('/pos/catalog', [PosController::class, 'catalog'])->middleware('permission:pos.sale.create');
         Route::get('/pos/catalog/version', [PosController::class, 'catalogVersion'])->middleware('permission:pos.sale.create');
@@ -75,6 +83,18 @@ Route::prefix('v1')->group(function () {
         Route::get('/pos/draft', [PosDraftController::class, 'show'])->middleware('permission:pos.sale.create');
         Route::put('/pos/draft', [PosDraftController::class, 'save'])->middleware('permission:pos.sale.create');
         Route::delete('/pos/draft', [PosDraftController::class, 'clear'])->middleware('permission:pos.sale.create');
+
+        Route::get('/held-sales', [HeldSaleController::class, 'index'])->middleware('permission:pos.sale.hold');
+        Route::post('/held-sales', [HeldSaleController::class, 'store'])->middleware('permission:pos.sale.hold');
+        Route::delete('/held-sales/{heldSale}', [HeldSaleController::class, 'destroy'])->middleware('permission:pos.sale.hold');
+
+        // ---- Prescriptions (AI) ----
+        Route::get('/prescriptions', [PrescriptionController::class, 'index'])->middleware('permission:pos.prescription.view|pos.prescription.upload|pos.prescription.verify');
+        Route::post('/prescriptions/scan', [PrescriptionController::class, 'scan'])->middleware('permission:pos.prescription.upload');
+        Route::get('/prescriptions/{prescription}', [PrescriptionController::class, 'show'])->middleware('permission:pos.prescription.view|pos.prescription.upload|pos.prescription.verify');
+        Route::get('/prescriptions/{prescription}/image', [PrescriptionController::class, 'image'])->middleware('permission:pos.prescription.view|pos.prescription.upload|pos.prescription.verify');
+        Route::post('/prescriptions/{prescription}/verify', [PrescriptionController::class, 'verify'])->middleware('permission:pos.prescription.verify');
+        Route::post('/prescriptions/{prescription}/discard', [PrescriptionController::class, 'discard'])->middleware('permission:pos.prescription.upload|pos.prescription.verify');
 
         // ---- POS terminals management ----
         Route::get('/terminals', [PosTerminalController::class, 'index'])->middleware('permission:inventory.location.view');
@@ -86,13 +106,14 @@ Route::prefix('v1')->group(function () {
         Route::get('/sales/{sale}', [SaleController::class, 'show'])->middleware('permission:pos.sale.view');
         Route::post('/sales', [SaleController::class, 'store'])->middleware('permission:pos.sale.create');
         Route::post('/sales/{sale}/void', [SaleController::class, 'void'])->middleware('permission:pos.sale.void');
+        Route::post('/sales/{sale}/return', [SaleController::class, 'returnItems'])->middleware('permission:pos.sale.refund');
 
         // ---- Locations (warehouses & branches) ----
         Route::get('/locations', [LocationController::class, 'index'])->middleware('permission:inventory.location.view');
         Route::post('/locations', [LocationController::class, 'store'])->middleware('permission:inventory.location.create');
         Route::put('/locations/{location}', [LocationController::class, 'update'])->middleware('permission:inventory.location.edit');
 
-        // ---- TGN (Warehouse → Showroom) ---- (destinations, available-batches {transfer} එකට උඩින්)
+        // ---- TGN (Warehouse → Location) ---- (destinations, available-batches {transfer} එකට උඩින්)
         Route::get('/tgn', [TransferController::class, 'index'])->middleware('permission:inventory.tgn.view');
         Route::get('/tgn/destinations', [TransferController::class, 'destinations'])->middleware('permission:inventory.tgn.create');
         Route::get('/tgn/available-batches', [TransferController::class, 'availableBatches'])->middleware('permission:inventory.tgn.create');

@@ -124,7 +124,7 @@ function WideBody({ sale, fs }) {
 }
 
 // onVoid දුන්නොත් "Void" බොත්තම පෙනෙනවා
-export default function Receipt({ sale, onClose, onVoid }) {
+export default function Receipt({ sale, onClose, onVoid, onReturn }) {
   const [settings, setSettings] = useState(loadSettings)
   const profile = resolveProfile(settings)
   const wide = isWide(profile)
@@ -166,6 +166,12 @@ export default function Receipt({ sale, onClose, onVoid }) {
               <button onClick={() => onVoid(sale)}
                 className="flex items-center gap-2 border border-red-300 text-red-600 rounded-xl px-4 font-semibold">
                 <Ban size={16} /> Void
+              </button>
+            )}
+                        {onReturn && sale.status === 'completed' && (
+              <button onClick={() => onReturn(sale)}
+                className="flex items-center gap-2 border rounded-xl px-4 font-semibold text-slate-700">
+                Return
               </button>
             )}
             <button onClick={onClose} className="border rounded-xl px-4">Close</button>

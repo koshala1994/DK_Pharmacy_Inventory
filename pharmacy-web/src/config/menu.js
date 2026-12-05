@@ -15,9 +15,13 @@ export const menu = [
     { label: 'Purchase Orders (GRN)', path: '/purchases', perm: 'purchases.purchase.view' },
     { label: 'New Purchase', path: '/purchases/new', perm: 'purchases.purchase.create' },
   ]},
-  { label: 'Sales', icon: BarChart3, path: '/sales', perm: 'pos.sale.view' },
+    { label: 'Sales', icon: BarChart3, perm: ['pos.sale.view', 'pos.prescription.view'], children: [
+    { label: 'Sales History', path: '/sales', perm: 'pos.sale.view' },
+    { label: 'Prescriptions', path: '/prescriptions', perm: 'pos.prescription.view' },
+  ]},
   { label: 'Inventory', icon: Boxes, perm: ['inventory.stock.view', 'inventory.itemtransfer.view', 'inventory.request.view'], children: [
     { label: 'Stock', path: '/inventory', perm: 'inventory.stock.view' },
+    { label: 'Stock by Product', path: '/inventory/products', perm: 'inventory.stock.view' },
     { label: 'Bin Card', path: '/inventory/bin-card', perm: 'inventory.stock.view' },
     { label: 'Stock Requests', path: '/requests', perm: 'inventory.request.view' },
     { label: 'New Request', path: '/requests/new', perm: 'inventory.request.create' },

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Search, Barcode, Minus, Plus, Trash2, Banknote, CreditCard, Landmark, MoreHorizontal,
-  Check, Printer, FileUp, Pause, ShoppingCart, ScanLine, X, Eye, Play, ClipboardList, Monitor,
+  Check, Printer, FileUp, Pause, ShoppingCart, X, Play, ClipboardList, Monitor, FileCheck,
 } from 'lucide-react'
 import api from '../api/client'
 import { useAuth } from '../store/auth'
 import { useBranch } from '../store/branch'
 import Receipt from '../components/Receipt'
+import PrescriptionPanel from '../components/PrescriptionPanel'
 import usePosCatalog from '../hooks/usePosCatalog'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1'
@@ -34,15 +35,16 @@ const billTotal = (cart, discount) => {
 }
 
 // ---- draft (අවසන් නොකළ bill එක server එකේ temp table එකට) ----
-const draftPayload = (cart, discount, terminalId) => ({
+const draftPayload = (cart, discount, terminalId, rx) => ({
   terminal_id: terminalId ?? null,
   discount: Number(discount) || 0,
+  prescription: rx ? { id: rx.id, rx_no: rx.rx_no } : null,
   cart: cart.map((i) => ({ key: i.key, qty: i.qty, disc: Number(i.disc) || 0, discType: i.discType })),
 })
 
-// Tab වහද්දී / PC off වෙද්දී / වෙන page එකකට යද්දී: keepalive request එකකින් save කරනවා
+// Tab වහද්දී / PC off වෙද්දී / වෙන page එකකට යද්දී: keepalive request එකකින් save
 function flushDraft(state) {
-  const { cart, discount, terminalId, ready } = state
+  const { cart, discount, terminalId, rx, ready } = state
   if (!ready || !cart.length) return
   fetch(`${API}/pos/draft`, {
     method: 'PUT',
@@ -53,26 +55,15 @@ function flushDraft(state) {
       Authorization: `Bearer ${localStorage.getItem('token')}`,
       'X-Branch-Id': localStorage.getItem('branchId') || '',
     },
-    body: JSON.stringify(draftPayload(cart, discount, terminalId)),
+    body: JSON.stringify(draftPayload(cart, discount, terminalId, rx)),
   }).catch(() => {})
 }
-
-// ---- held bills persistence (මේ PC එකේ) ----
-const HELD_KEY = 'pos_held_bills'
-const HELD_NO_KEY = 'pos_held_counter'
-const loadHeld = () => { try { return JSON.parse(localStorage.getItem(HELD_KEY)) || [] } catch { return [] } }
-const loadCounter = () => { try { return Number(localStorage.getItem(HELD_NO_KEY)) || 0 } catch { return 0 } }
-const saveHeld = (list, counter) => {
-  try {
-    localStorage.setItem(HELD_KEY, JSON.stringify(list))
-    localStorage.setItem(HELD_NO_KEY, String(counter))
-  } catch { /* storage unavailable */ }
-}
-const billLabel = (n) => 'H-' + String(n).padStart(3, '0')
 
 export default function POS() {
   const can = useAuth((s) => s.can)
   const canDiscount = can('pos.sale.discount')
+  const canHold = can('pos.sale.hold')
+  const canRx = can('pos.prescription.upload')
   const branchId = useBranch((s) => s.branchId)
   const catalog = usePosCatalog(branchId)
 
@@ -111,32 +102,43 @@ export default function POS() {
   const [payRef, setPayRef] = useState('')
   const [discount, setDiscount] = useState(0)
   const [rxOk, setRxOk] = useState(false)
+  const [rxAttached, setRxAttached] = useState(null)     // verify කරපු prescription: {id, rx_no}
   const [saving, setSaving] = useState(false)
   const [saleErr, setSaleErr] = useState('')
   const [receipt, setReceipt] = useState(null)
   const [lastSale, setLastSale] = useState(null)
-  const [settled, setSettled] = useState(null)   // ඉවර වුණ bill එකේ Total / Received / Balance
+  const [settled, setSettled] = useState(null)
   const [autoReceipt, setAutoReceipt] = useState(() => localStorage.getItem('pos_auto_receipt') === '1')
-
-  const [held, setHeld] = useState(loadHeld)
-  const [heldCounter, setHeldCounter] = useState(loadCounter)
+  const [held, setHeld] = useState([])
 
   const searchRef = useRef()
   const fileRef = useRef()
-  const [scanning, setScanning] = useState(false)
-  const [scan, setScan] = useState(null) // {image, items:[{p, b, qty}]}
-  const [reviewOpen, setReviewOpen] = useState(false)
-  const [verified, setVerified] = useState(false)
 
   const flash = (m) => { setNotice(m); setTimeout(() => setNotice(''), 3000) }
+
+  // saved lines → දැන් තියෙන stock / මිල / expiry එක්ක අලුතින් හදනවා
+  function rebuild(saved) {
+    const lines = []
+    let dropped = 0
+    saved.forEach((s) => {
+      const f = catalog.findBatch(s.key)
+      if (!f) { dropped += 1; return }
+      lines.push({
+        ...lineFrom(f.p, f.b, Math.min(Number(s.qty) || 1, f.b.qty_on_hand)),
+        disc: s.disc || 0,
+        discType: s.discType || '%',
+      })
+    })
+    return { lines, dropped }
+  }
 
   // ---- draft auto-save / restore ----
   const [draftReady, setDraftReady] = useState(false)
   const draftTimer = useRef()
   const draftChecked = useRef(false)
   const hadDraft = useRef(false)
-  const live = useRef({ cart: [], discount: 0, terminalId: null, ready: false })
-  live.current = { cart, discount, terminalId: terminal?.id ?? null, ready: draftReady }
+  const live = useRef({ cart: [], discount: 0, terminalId: null, rx: null, ready: false })
+  live.current = { cart, discount, terminalId: terminal?.id ?? null, rx: rxAttached, ready: draftReady }
 
   function clearDraftNow() {
     clearTimeout(draftTimer.current)
@@ -154,22 +156,12 @@ export default function POS() {
         const saved = data?.data
         if (!saved?.cart?.length) return
 
-        const lines = []
-        let dropped = 0
-        saved.cart.forEach((s) => {
-          const f = catalog.findBatch(s.key)       // දැන් තියෙන stock / මිල / expiry
-          if (!f) { dropped += 1; return }
-          lines.push({
-            ...lineFrom(f.p, f.b, Math.min(Number(s.qty) || 1, f.b.qty_on_hand)),
-            disc: s.disc || 0,
-            discType: s.discType || '%',
-          })
-        })
-
+        const { lines, dropped } = rebuild(saved.cart)
         if (!lines.length) { api.delete('/pos/draft').catch(() => {}); return }
 
         setCart(lines)
         setDiscount(saved.discount || 0)
+        setRxAttached(saved.prescription || null)
         hadDraft.current = true
         setRestoreMsg(
           `කලින් අවසන් නොකළ bill එක restore කළා (${lines.length} items).` +
@@ -189,11 +181,11 @@ export default function POS() {
         if (hadDraft.current) { hadDraft.current = false; api.delete('/pos/draft').catch(() => {}) }
       } else {
         hadDraft.current = true
-        api.put('/pos/draft', draftPayload(cart, discount, terminal?.id)).catch(() => {})
+        api.put('/pos/draft', draftPayload(cart, discount, terminal?.id, rxAttached)).catch(() => {})
       }
     }, 600)
     return () => clearTimeout(draftTimer.current)
-  }, [cart, discount, draftReady])
+  }, [cart, discount, rxAttached, draftReady])
 
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden') flushDraft(live.current) }
@@ -203,9 +195,56 @@ export default function POS() {
     return () => {
       document.removeEventListener('visibilitychange', onHide)
       window.removeEventListener('pagehide', onPageHide)
-      flushDraft(live.current)               // වෙන page එකකට යද්දීත් save
+      flushDraft(live.current)
     }
   }, [])
+
+  // ---- held bills (server එකේ) ----
+  const loadHeld = () => api.get('/held-sales').then((r) => setHeld(r.data)).catch(() => {})
+  useEffect(() => { if (branchId) loadHeld() }, [branchId])
+
+  const postHold = () => api.post('/held-sales', {
+    terminal_id: terminal?.id ?? null,
+    cart,
+    discount: Number(discount) || 0,
+    prescription: rxAttached,
+  })
+
+  async function holdSale() {
+    if (!cart.length) return
+    try {
+      await postHold()
+      resetSale(); setSettled(null); clearDraftNow()
+      loadHeld()
+    } catch (ex) {
+      flash(ex.response?.data?.message || 'Hold කරන්න බැරි වුණා.')
+    }
+  }
+
+  async function resumeBill(bill) {
+    try {
+      if (cart.length) await postHold()                 // දැන් cart එකේ bill එකත් hold කරලා
+      await api.delete(`/held-sales/${bill.id}`)
+
+      const { lines, dropped } = catalog.ready ? rebuild(bill.cart) : { lines: bill.cart, dropped: 0 }
+      setSettled(null)
+      setCart(lines)
+      setDiscount(bill.discount ?? 0)
+      setRxAttached(bill.prescription || null)
+      setReceived(''); setSaleErr('')
+      if (dropped) flash(`Stock/expiry වෙනස් වීම නිසා ${dropped} item එකක් අයින් වුණා.`)
+      loadHeld()
+    } catch (ex) {
+      flash(ex.response?.data?.message || 'Resume කරන්න බැරි වුණා (වෙන කෙනෙක් ඒක ගත්තා වෙන්න පුළුවන්).')
+      loadHeld()
+    }
+  }
+
+  async function deleteBill(bill) {
+    if (!confirm(`Delete held bill ${bill.no}?`)) return
+    try { await api.delete(`/held-sales/${bill.id}`) } catch { /* ignore */ }
+    loadHeld()
+  }
 
   // ---- search: catalog ready නම් local (instant), නැත්නම් server ----
   const localResults = useMemo(
@@ -263,6 +302,12 @@ export default function POS() {
   const setItemDisc = (key, patch) => setCart((c) => c.map((i) => (i.key === key ? { ...i, ...patch } : i)))
   const remove = (key) => setCart((c) => c.filter((i) => i.key !== key))
 
+  // Verify කරපු prescription එකේ medicines cart එකට
+  function applyRx(lines, rx) {
+    lines.forEach((l) => addLine(l.p, l.b, l.qty))
+    setRxAttached({ id: rx.id, rx_no: rx.rx_no })
+  }
+
   // ---- totals ----
   const gross = cart.reduce((a, i) => a + lineGross(i), 0)
   const itemDiscTotal = cart.reduce((a, i) => a + lineDisc(i), 0)
@@ -274,7 +319,7 @@ export default function POS() {
 
   function resetSale() {
     setCart([]); setReceived(''); setPayRef(''); setDiscount(0)
-    setRxOk(false); setSaleErr(''); setScan(null)
+    setRxOk(false); setRxAttached(null); setSaleErr('')
   }
 
   function newSale() {
@@ -289,13 +334,14 @@ export default function POS() {
     if (!terminal) { setPickTerminal(true); return setSaleErr('මුලින් මේ PC එකේ POS terminal එක තෝරන්න.') }
     if (payTab === 'Cash' && (Number(received) || 0) + 0.005 < total)
       return setSaleErr('Received amount එක total එකට වඩා අඩුයි.')
-    if (needsRx && !rxOk)
-      return setSaleErr('Prescription medicines තියෙනවා. Prescription පරීක්ෂා කළා කියලා tick කරන්න.')
+    if (needsRx && !rxAttached && !rxOk)
+      return setSaleErr('Prescription medicines තියෙනවා. Prescription එක scan කරලා verify කරන්න, නැත්නම් පරීක්ෂා කළා කියලා tick කරන්න.')
 
     setSaving(true)
     try {
       const { data } = await api.post('/sales', {
         terminal_id: terminal.id,
+        prescription_id: rxAttached?.id ?? null,
         items: cart.map((i) => ({
           batch_id: i.key, qty: i.qty, disc: Number(i.disc) || 0, disc_type: i.discType,
         })),
@@ -307,7 +353,6 @@ export default function POS() {
       })
 
       setLastSale(data)
-      // Balance එක ඊළඟ item එක scan කරනකල් පෙන්වනවා
       setSettled({
         invoice: data.invoice_no,
         total: Number(data.total),
@@ -320,90 +365,29 @@ export default function POS() {
       resetSale()
       setRestoreMsg('')
       clearDraftNow()
-      catalog.reload().catch(() => {})                // stock අඩු වුණාට පස්සේ catalog refresh
+      catalog.reload().catch(() => {})
       setTimeout(() => searchRef.current?.focus(), 50)
     } catch (ex) {
       const e2 = ex.response?.data?.errors
       setSaleErr(e2 ? Object.values(e2).flat().join(' ') : ex.response?.data?.message || 'Sale save වුණේ නැහැ.')
-      if (ex.response?.status === 422) catalog.reload().catch(() => {})   // වෙන terminal එකකින් stock අඩු වෙලා ඇති
+      if (ex.response?.status === 422) catalog.reload().catch(() => {})
     } finally {
       setSaving(false)
     }
   }
 
-  // ---- hold / resume ----
-  function persist(list, counter) {
-    setHeld(list); setHeldCounter(counter)
-    saveHeld(list, counter)
-  }
-  const nowTime = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-
-  function holdSale() {
-    if (!cart.length) return
-    const no = heldCounter + 1
-    persist([...held, { no, time: nowTime(), cart, discount }], no)
-    resetSale(); setSettled(null); clearDraftNow()
-  }
-  function resumeBill(bill) {
-    let list = held.filter((h) => h.no !== bill.no)
-    let counter = heldCounter
-    if (cart.length) {
-      counter += 1
-      list = [...list, { no: counter, time: nowTime(), cart, discount }]
-    }
-    persist(list, counter)
-    setSettled(null)
-    setCart(bill.cart); setDiscount(bill.discount); setReceived(''); setSaleErr('')
-  }
-  function deleteBill(bill) {
-    if (!confirm(`Delete held bill ${billLabel(bill.no)}?`)) return
-    persist(held.filter((h) => h.no !== bill.no), heldCounter)
-  }
-
-  // ---- prescription (DEMO: real AI පස්සේ) ----
-  async function onFile(e) {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    setScanning(true); setScan(null); setVerified(false)
-    try {
-      const { data } = await api.get('/pos/products', { params: { q: '' } })
-      const items = data.slice(0, 3).map((p) => ({
-        p, b: p.batches[0], qty: Math.min(10, p.batches[0].qty_on_hand),
-      }))
-      if (!items.length) { alert('Stock එකේ products නැහැ.'); return }
-      setScan({ image: URL.createObjectURL(file), items })
-    } catch {
-      alert('Scan failed.')
-    } finally {
-      setScanning(false)
-    }
-  }
-  const setScanQty = (bid, qty) =>
-    setScan((s) => ({
-      ...s,
-      items: s.items.map((i) => (i.b.id === bid ? { ...i, qty: Math.min(Math.max(1, qty), i.b.qty_on_hand) } : i)),
-    }))
-  const removeScanItem = (bid) => setScan((s) => ({ ...s, items: s.items.filter((i) => i.b.id !== bid) }))
-  function applyScan() {
-    scan.items.forEach((it) => addLine(it.p, it.b, it.qty))
-    setReviewOpen(false); setScan(null); setVerified(false)
-  }
-
-  const heldSorted = [...held].sort((a, b) => a.no - b.no)
   const batchRows = results.flatMap((p) => p.batches.map((b, idx) => ({ p, b, idx, multi: p.batches.length > 1 })))
 
   return (
     <div className="p-4 space-y-4">
       {/* Header banner */}
-      <div className="rounded-2xl bg-gradient-to-r from-[#08A65A] to-[#34D399] text-white p-4 flex items-center gap-4 flex-wrap">
+      <div className="rounded-2xl bg-gradient-to-r from-blue-700 to-blue-500 text-white p-4 flex items-center gap-4 flex-wrap">
         <ShoppingCart size={36} />
         <div className="mr-auto">
           <div className="text-2xl font-bold">Pharmacy POS</div>
-          <div className="text-sm text-[#DCFCE7]">Fast • Smart • Reliable</div>
+          <div className="text-sm text-blue-100">Fast • Smart • Reliable</div>
         </div>
 
-        {/* Terminal */}
         <button
           onClick={() => (!terminal || can('inventory.location.edit')) && setPickTerminal(true)}
           title={terminal ? 'Terminal වෙනස් කරන්න (Admin ට විතරයි)' : 'Terminal තෝරන්න'}
@@ -412,21 +396,22 @@ export default function POS() {
           <Monitor size={18} /> {terminal ? terminal.name : 'Select terminal'}
         </button>
 
-        <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={onFile} />
-        <button onClick={() => fileRef.current.click()}
-          className="flex items-center gap-2 border-2 border-white/80 rounded-xl px-4 py-2 hover:bg-white/10">
-          <FileUp />
-          <div className="text-left leading-tight">
-            <div className="font-semibold">Upload Prescription</div>
-            <div className="text-xs">AI Scanner ✦</div>
-          </div>
-        </button>
+        {canRx && (
+          <button onClick={() => fileRef.current?.click()}
+            className="flex items-center gap-2 border-2 border-white/80 rounded-xl px-4 py-2 hover:bg-white/10">
+            <FileUp />
+            <div className="text-left leading-tight">
+              <div className="font-semibold">Upload Prescription</div>
+              <div className="text-xs">AI Scanner ✦</div>
+            </div>
+          </button>
+        )}
 
         <button onClick={newSale}
           className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 rounded-xl px-5 py-3 font-semibold">
           <Plus size={18} /> New Sale
         </button>
-        <button onClick={holdSale} disabled={!cart.length}
+        <button onClick={holdSale} disabled={!cart.length || !canHold}
           className="flex items-center gap-2 bg-white text-blue-700 disabled:opacity-60 rounded-xl px-5 py-3 font-semibold">
           <Pause size={18} /> Hold
         </button>
@@ -566,7 +551,6 @@ export default function POS() {
           <div className="grid md:grid-cols-2 gap-4">
             {/* Payment */}
             <div className="bg-white rounded-2xl border p-4">
-              {/* ඉවර වුණ bill එකේ Balance: ඊළඟ item එක scan කරනකල් */}
               {settled && !cart.length && (
                 <div className="mb-3 rounded-xl border-2 border-green-500 bg-green-50 p-3">
                   <div className="flex items-center justify-between text-sm text-green-800">
@@ -633,7 +617,7 @@ export default function POS() {
 
               <div className="flex gap-2 mt-4">
                 <button onClick={completeSale} disabled={saving || !cart.length}
-                  className="flex-1 flex items-center justify-center gap-2 bg-[#08A65A] hover:bg-blue-800 disabled:bg-slate-300 text-white rounded-xl py-3 font-semibold">
+                  className="flex-1 flex items-center justify-center gap-2 bg-blue-700 hover:bg-blue-800 disabled:bg-slate-300 text-white rounded-xl py-3 font-semibold">
                   <Check /> {saving ? 'Saving...' : 'Complete Sale'}
                 </button>
                 <button onClick={() => lastSale && setReceipt(lastSale)} disabled={!lastSale}
@@ -671,14 +655,23 @@ export default function POS() {
                 </div>
               </div>
 
-              {needsRx && (
+              {rxAttached && (
+                <div className="flex items-center gap-2 text-sm bg-green-50 text-green-800 rounded-lg p-2 mb-3">
+                  <FileCheck size={16} /> {rxAttached.rx_no} verified
+                  <button onClick={() => setRxAttached(null)} className="ml-auto" title="Prescription එක අයින් කරන්න">
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
+
+              {needsRx && !rxAttached && (
                 <label className="flex items-start gap-2 text-sm bg-amber-50 text-amber-900 rounded-lg p-2 mb-3 cursor-pointer">
                   <input type="checkbox" checked={rxOk} onChange={(e) => setRxOk(e.target.checked)} className="mt-1" />
                   Rx medicines තියෙනවා: Prescription පරීක්ෂා කළා.
                 </label>
               )}
 
-              <div className="bg-[#08A65A] text-white rounded-xl p-4">
+              <div className="bg-blue-700 text-white rounded-xl p-4">
                 <div className="text-sm">Total Amount</div>
                 <div className="text-3xl font-bold text-center">{money(total)}</div>
               </div>
@@ -688,69 +681,38 @@ export default function POS() {
 
         {/* RIGHT: AI scanner + Held bills */}
         <div className="space-y-4">
-          <div className="bg-white rounded-2xl border overflow-hidden">
-            <div className="bg-[#16B86A] text-white px-4 py-2.5 font-semibold flex items-center gap-2">
-              ✦ AI Prescription Scanner
-            </div>
-            <div className="p-4">
-              {!scanning && !scan && (
-                <button onClick={() => fileRef.current.click()}
-                  className="w-full border-2 border-dashed border-blue-300 rounded-xl py-10 text-blue-600 flex flex-col items-center gap-2 hover:bg-blue-50">
-                  <ScanLine size={32} /> Upload or capture a prescription
-                </button>
-              )}
-              {scanning && <div className="py-10 text-center text-blue-600 animate-pulse">Scanning prescription...</div>}
-              {scan && (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3 text-green-700 font-semibold">
-                    <Check className="bg-green-100 rounded-full p-1" />
-                    Prescription Scanned! {scan.items.length} medicines found
-                  </div>
-                  <ul className="text-sm space-y-1">
-                    {scan.items.map((it) => (
-                      <li key={it.b.id}>✔ {it.p.name} {it.p.strength} — {it.qty} {it.p.dosage_form}s</li>
-                    ))}
-                  </ul>
-                  <div className="text-xs bg-slate-100 text-slate-600 rounded-lg p-2">
-                    Demo result: real AI (Claude vision) ඊළඟ step එකේදී සම්බන්ධ කරනවා.
-                  </div>
-                  <div className="text-xs bg-amber-50 text-amber-800 rounded-lg p-2">
-                    AI result එක verify කරන්න කලින් POS එකට add කරන්න බැහැ.
-                  </div>
-                  <button onClick={() => { setVerified(false); setReviewOpen(true) }}
-                    className="w-full flex items-center justify-center gap-2 bg-[#08A65A] text-white rounded-xl py-2.5 font-semibold">
-                    <Eye size={18} /> Review & Verify
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
+          <PrescriptionPanel fileRef={fileRef} onApply={applyRx} />
 
           <div className="bg-white rounded-2xl border overflow-hidden">
             <div className="bg-slate-700 text-white px-4 py-2.5 font-semibold flex items-center gap-2">
               <ClipboardList size={18} /> Held Bills
               <span className="ml-auto bg-white/20 rounded-full px-2 text-sm">{held.length}</span>
             </div>
-            {heldSorted.length === 0 ? (
+            {held.length === 0 ? (
               <div className="p-6 text-center text-sm text-slate-400">No held bills.</div>
             ) : (
               <div className="max-h-72 overflow-y-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-slate-50 text-slate-600 sticky top-0">
-                    <tr>{['Bill No', 'Time', 'Items', 'Total', ''].map((h) => (
+                    <tr>{['Bill', 'By', 'Items', 'Total', ''].map((h) => (
                       <th key={h} className="text-left p-2.5 font-semibold">{h}</th>))}</tr>
                   </thead>
                   <tbody>
-                    {heldSorted.map((b) => (
-                      <tr key={b.no} className="border-t">
-                        <td className="p-2.5 font-semibold text-blue-700">{billLabel(b.no)}</td>
-                        <td className="p-2.5">{b.time}</td>
+                    {held.map((b) => (
+                      <tr key={b.id} className="border-t">
+                        <td className="p-2.5">
+                          <div className="font-semibold text-blue-700">{b.no}</div>
+                          <div className="text-xs text-slate-400">
+                            {new Date(b.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </div>
+                        </td>
+                        <td className="p-2.5 text-xs">{b.user || '-'}</td>
                         <td className="p-2.5">{b.cart.length}</td>
                         <td className="p-2.5 font-medium">{money(billTotal(b.cart, b.discount))}</td>
                         <td className="p-2.5">
                           <div className="flex items-center gap-2 justify-end">
                             <button onClick={() => resumeBill(b)}
-                              className="flex items-center gap-1 bg-[#0DBF70] hover:bg-[#08A65A] text-white rounded-lg px-2 py-1 text-xs">
+                              className="flex items-center gap-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg px-2 py-1 text-xs">
                               <Play size={12} /> Resume
                             </button>
                             <button onClick={() => deleteBill(b)} className="text-red-500"><Trash2 size={15} /></button>
@@ -797,47 +759,6 @@ export default function POS() {
 
       {/* Receipt */}
       {receipt && <Receipt sale={receipt} onClose={() => setReceipt(null)} />}
-
-      {/* Verification modal */}
-      {reviewOpen && scan && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between p-4 border-b">
-              <h3 className="font-bold text-lg">Verify Prescription</h3>
-              <button onClick={() => setReviewOpen(false)}><X /></button>
-            </div>
-            <div className="grid md:grid-cols-2 gap-4 p-4">
-              <img src={scan.image} alt="prescription" className="w-full rounded-xl border object-contain max-h-96" />
-              <div className="space-y-3">
-                {scan.items.map((it) => (
-                  <div key={it.b.id} className="border rounded-xl p-3 flex items-center gap-3">
-                    <div className="flex-1">
-                      <div className="font-medium">{it.p.name} {it.p.strength}</div>
-                      <div className="text-xs text-slate-500">
-                        {it.p.dosage_form} · Batch {it.b.batch_no} · Exp {it.b.expiry_date} · {money(it.b.selling_price)}
-                      </div>
-                    </div>
-                    <input type="number" value={it.qty} onChange={(e) => setScanQty(it.b.id, Number(e.target.value))}
-                      className="w-16 border rounded-lg p-1 text-center" />
-                    <button onClick={() => removeScanItem(it.b.id)} className="text-red-500"><Trash2 size={16} /></button>
-                  </div>
-                ))}
-                <label className="flex items-start gap-2 text-sm bg-slate-50 rounded-lg p-3 cursor-pointer">
-                  <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} className="mt-1" />
-                  මම prescription image එක සමඟ medicines සහ quantities පරීක්ෂා කළා.
-                </label>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 p-4 border-t">
-              <button onClick={() => setReviewOpen(false)} className="px-4 py-2 rounded-lg">Cancel</button>
-              <button disabled={!verified || !scan.items.length} onClick={applyScan}
-                className="bg-[#08A65A] disabled:bg-slate-300 text-white rounded-lg px-5 py-2 font-semibold">
-                Add to POS
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

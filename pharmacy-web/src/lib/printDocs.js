@@ -73,3 +73,34 @@ export function transferDoc(t) {
       : ['Issued by (Sender)', 'Received by (Receiver)'],
   }
 }
+
+// Sale return note
+export function returnDoc(r) {
+  return {
+    title: 'SALE RETURN NOTE',
+    number: r.return_no,
+    location: r.branch?.name,
+    meta: [
+      ['Invoice', r.sale?.invoice_no || '-'],
+      ['Reason', r.reason],
+      ['Refund via', r.refund_method],
+      ['Stock', r.restock ? 'Added back' : 'Not restocked'],
+    ],
+    meta2: [['Date', dt(r.created_at)], ['By', r.cashier?.name || '-']],
+    columns: [
+      { label: '#' }, { label: 'Item' },
+      { label: 'Qty', align: 'right' }, { label: 'Refund', align: 'right' },
+    ],
+    rows: r.items.map((i, idx) => ({
+      cells: [idx + 1, `${i.product_name} ${i.strength || ''}`.trim(), i.qty, money(i.refund_amount)],
+      narrow: {
+        title: `${i.product_name} ${i.strength || ''}`.trim(),
+        detail: `${i.qty} returned`,
+        amount: money(i.refund_amount),
+      },
+    })),
+    totals: [['Total refund', `Rs. ${money(r.refund_total)}`, true]],
+    notes: null,
+    signatures: ['Cashier', 'Customer'],
+  }
+}

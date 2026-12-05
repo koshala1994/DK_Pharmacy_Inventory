@@ -1,24 +1,39 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Trash2, Search } from 'lucide-react'
+import { Trash2, Search, Check } from 'lucide-react'
 import api from '../../api/client'
 import { useAuth } from '../../store/auth'
 import { useBranch } from '../../store/branch'
 
 const money = (n) => 'Rs. ' + Number(n || 0).toFixed(2)
 
-function BatchSearch({ onPick }) {
+// Stock තියෙන හැම batch එකක්ම, product එක අනුව group කරලා
+function BatchPicker({ onPick, picked }) {
   const [q, setQ] = useState('')
   const [res, setRes] = useState([])
   const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
 
   useEffect(() => {
     if (!open) return
+    setLoading(true)
     const t = setTimeout(() => {
-      api.get('/tgn/available-batches', { params: { q } }).then((r) => setRes(r.data)).catch(() => setRes([]))
-    }, 200)
+      api.get('/tgn/available-batches', { params: { q } })
+        .then((r) => { setRes(r.data); setErr('') })
+        .catch((ex) => setErr(`Items load වුණේ නැහැ (${ex.response?.status || 'network'}): ${ex.response?.data?.message || ex.message}`))
+        .finally(() => setLoading(false))
+    }, 150)
     return () => clearTimeout(t)
   }, [q, open])
+
+  const groups = []
+  const index = {}
+  res.forEach((b) => {
+    const k = b.product.id
+    if (index[k] === undefined) { index[k] = groups.length; groups.push({ product: b.product, batches: [] }) }
+    groups[index[k]].batches.push(b)
+  })
 
   return (
     <div className="relative">
@@ -27,21 +42,45 @@ function BatchSearch({ onPick }) {
         <input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }}
           onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
           onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }}
-          placeholder="Search product to add (batch-wise stock)..." className="w-full outline-none" />
+          placeholder="Click කරලා හැම stock එකම බලන්න, නැත්නම් product එකක් type කරන්න..." className="w-full outline-none" />
       </div>
+
       {open && (
-        <div className="absolute left-0 right-0 top-full mt-1 bg-white border rounded-xl shadow-lg z-20 max-h-72 overflow-y-auto">
-          {res.length === 0 && <div className="px-4 py-3 text-sm text-slate-400">Stock එකේ කිසිවක් නැහැ.</div>}
-          {res.map((b) => (
-            <button type="button" key={b.id}
-              onMouseDown={(e) => { e.preventDefault(); onPick(b); setQ(''); setOpen(false) }}
-              className="w-full text-left px-4 py-2 hover:bg-blue-50 border-b last:border-b-0">
-              <div className="font-medium">{b.product.name} {b.product.strength}
-                <span className="text-xs text-slate-500"> {b.product.dosage_form}</span></div>
-              <div className="text-xs text-slate-500">
-                Batch {b.batch_no} · Exp {b.expiry_date} · Stock {b.qty_on_hand} · {money(b.selling_price)}
+        <div className="absolute left-0 right-0 top-full mt-1 bg-white border rounded-xl shadow-lg z-20 max-h-[28rem] overflow-y-auto">
+          {err && <div className="px-4 py-3 text-sm text-red-600">{err}</div>}
+          {!err && (
+            <div className="sticky top-0 bg-slate-50 border-b px-4 py-2 text-xs text-slate-500">
+              {loading ? 'Loading...' : `${groups.length} products · ${res.length} batches`}
+              {res.length >= 500 && ' · තව බලන්න product එක type කරන්න'}
+            </div>
+          )}
+          {!err && !loading && res.length === 0 && (
+            <div className="px-4 py-3 text-sm text-slate-400">ඔබේ location එකේ stock එකක් නැහැ.</div>
+          )}
+
+          {groups.map((g) => (
+            <div key={g.product.id} className="border-b last:border-b-0">
+              <div className="px-4 pt-2 pb-1 flex items-center gap-2">
+                <div className="font-semibold">{g.product.name} {g.product.strength}</div>
+                <div className="text-xs text-slate-500">{g.product.dosage_form} · {g.product.code}</div>
+                <div className="ml-auto text-xs text-slate-500">
+                  Total {g.batches.reduce((a, b) => a + b.qty_on_hand, 0)}
+                </div>
               </div>
-            </button>
+              {g.batches.map((b) => {
+                const added = picked.has(b.id)
+                return (
+                  <button type="button" key={b.id} disabled={added}
+                    onMouseDown={(e) => { e.preventDefault(); onPick(b) }}
+                    className="w-full text-left pl-8 pr-4 py-1.5 text-sm hover:bg-blue-50 disabled:bg-green-50 flex items-center gap-3">
+                    <span className="text-slate-600">Batch {b.batch_no} · Exp {b.expiry_date}</span>
+                    <span className="ml-auto text-slate-500">Stock {b.qty_on_hand}</span>
+                    <span className="w-24 text-right font-medium">{money(b.selling_price)}</span>
+                    {added && <Check size={14} className="text-green-600" />}
+                  </button>
+                )
+              })}
+            </div>
           ))}
         </div>
       )}
@@ -63,12 +102,14 @@ export default function NewTransfer() {
   const [busy, setBusy] = useState(false)
   const [errs, setErrs] = useState([])
 
-    useEffect(() => {
+  useEffect(() => {
     if (!isWarehouse) return
     api.get('/tgn/destinations')
       .then((r) => setDests(r.data))
       .catch((ex) => setErrs([`Locations load වුණේ නැහැ (${ex.response?.status || 'network'}): ${ex.response?.data?.message || ex.message}`]))
-  }, [isWarehouse])
+  }, [isWarehouse, branchId])
+
+  const picked = new Set(lines.map((l) => l.batch.id))
 
   function addBatch(b) {
     setLines((ls) => (ls.some((l) => l.batch.id === b.id) ? ls : [...ls, { batch: b, qty: 1 }]))
@@ -111,6 +152,9 @@ export default function NewTransfer() {
     )
   }
 
+  const showrooms = dests.filter((d) => d.type === 'branch')
+  const warehouses = dests.filter((d) => d.type === 'warehouse')
+
   return (
     <form onSubmit={submit} className="p-6 space-y-4">
       <div>
@@ -127,20 +171,30 @@ export default function NewTransfer() {
       )}
 
       <div className="bg-white rounded-2xl border p-4 grid md:grid-cols-2 gap-3 text-sm">
-        <label>To (location) *
+        <label>To (location) * <span className="text-xs text-slate-400">({dests.length} locations)</span>
           <select className="w-full border rounded-lg p-2 mt-1" value={to} onChange={(e) => setTo(e.target.value)}>
             <option value="">-</option>
-            {dests.map((d) => (
-              <option key={d.id} value={d.id}>{d.name} ({d.code}){d.type === 'warehouse' ? ' · Warehouse' : ''}</option>))}
+            {showrooms.length > 0 && (
+              <optgroup label="Showrooms">
+                {showrooms.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
+              </optgroup>
+            )}
+            {warehouses.length > 0 && (
+              <optgroup label="Warehouses">
+                {warehouses.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
+              </optgroup>
+            )}
           </select>
-          {dests.length === 0 && <span className="text-xs text-slate-400">Branch locations නැහැ. Locations page එකෙන් හදන්න.</span>}
+          {dests.length === 0 && !errs.length && (
+            <span className="text-xs text-slate-400">වෙන locations නැහැ. Warehouses → Locations එකෙන් හදන්න.</span>
+          )}
         </label>
         <label>Notes
           <input className="w-full border rounded-lg p-2 mt-1" value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
       </div>
 
-      <BatchSearch onPick={addBatch} />
+      <BatchPicker onPick={addBatch} picked={picked} />
 
       <div className="bg-white rounded-2xl border overflow-x-auto">
         <table className="w-full text-sm">
@@ -178,7 +232,7 @@ export default function NewTransfer() {
 
       <div className="flex justify-end">
         <button disabled={busy}
-          className="bg-[#0DBF70]hover:bg-[#08A65A]disabled:bg-slate-300 text-white rounded-xl px-6 py-2.5 font-semibold">
+          className="bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white rounded-xl px-6 py-2.5 font-semibold">
           {busy ? 'Issuing...' : 'Issue TGN'}
         </button>
       </div>

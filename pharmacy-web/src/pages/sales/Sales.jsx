@@ -3,6 +3,9 @@ import { Search, Eye, ChevronLeft, ChevronRight } from 'lucide-react'
 import api from '../../api/client'
 import { useAuth } from '../../store/auth'
 import Receipt from '../../components/Receipt'
+import ReturnModal from '../../components/ReturnModal'
+import DocPrint from '../../components/DocPrint'
+import { returnDoc } from '../../lib/printDocs'
 
 const money = (n) => 'Rs. ' + Number(n || 0).toFixed(2)
 const today = () => new Date().toLocaleDateString('en-CA')
@@ -20,8 +23,10 @@ export default function Sales() {
 
   const [rows, setRows] = useState([])
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1 })
-  const [summary, setSummary] = useState({ count: 0, total: 0, by_terminal: [] })
+  const [summary, setSummary] = useState({ count: 0, total: 0, returns: 0, net: 0, by_terminal: [] })
   const [receipt, setReceipt] = useState(null)
+  const [returning, setReturning] = useState(null)
+  const [printDoc, setPrintDoc] = useState(null)
   const [msg, setMsg] = useState('')
 
   const load = () =>
@@ -57,21 +62,27 @@ export default function Sales() {
     }
   }
 
+  // Return සාර්ථක වුණාම: sale එක අලුත් කරලා, return note එක print කරන්න
+  async function onReturned(ret) {
+    const saleId = returning.id
+    setReturning(null)
+    try { setReceipt((await api.get(`/sales/${saleId}`)).data) } catch { /* ignore */ }
+    load()
+    setPrintDoc(returnDoc(ret))
+  }
+
   const reset = (fn) => (e) => { fn(e.target.value); setPage(1) }
 
   return (
     <div className="p-6 space-y-4">
-      <div className="flex items-center gap-4 flex-wrap">
+      <div className="flex items-center gap-3 flex-wrap">
         <h1 className="text-2xl font-bold text-blue-950 mr-auto">Sales</h1>
-        <div className="bg-white border rounded-xl px-4 py-2 text-sm">
-          Sales: <b>{summary.count}</b>
-        </div>
-        <div className="bg-blue-700 text-white rounded-xl px-4 py-2 text-sm">
-          Total: <b>{money(summary.total)}</b>
-        </div>
+        <div className="bg-white border rounded-xl px-4 py-2 text-sm">Sales: <b>{summary.count}</b></div>
+        <div className="bg-white border rounded-xl px-4 py-2 text-sm">Total: <b>{money(summary.total)}</b></div>
+        <div className="bg-white border rounded-xl px-4 py-2 text-sm text-red-600">Returns: <b>- {money(summary.returns)}</b></div>
+        <div className="bg-blue-700 text-white rounded-xl px-4 py-2 text-sm">Net: <b>{money(summary.net)}</b></div>
       </div>
 
-      {/* Terminal වෙන වෙනම totals */}
       {summary.by_terminal?.length > 0 && (
         <div className="flex gap-3 flex-wrap">
           {summary.by_terminal.map((t) => (
@@ -152,8 +163,12 @@ export default function Sales() {
           sale={receipt}
           onClose={() => setReceipt(null)}
           onVoid={can('pos.sale.void') ? voidSale : undefined}
+          onReturn={can('pos.sale.refund') ? (s) => setReturning(s) : undefined}
         />
       )}
+
+      {returning && <ReturnModal sale={returning} onClose={() => setReturning(null)} onDone={onReturned} />}
+      {printDoc && <DocPrint doc={printDoc} onClose={() => setPrintDoc(null)} />}
     </div>
   )
 }
