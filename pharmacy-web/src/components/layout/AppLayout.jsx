@@ -5,6 +5,7 @@ import Topbar from './Topbar'
 import { useAuth } from '../../store/auth'
 import { useBranch } from '../../store/branch'
 
+
 export default function AppLayout() {
   const user = useAuth((s) => s.user)
   const { branchId, setBranch } = useBranch()

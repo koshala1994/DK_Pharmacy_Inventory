@@ -19,7 +19,11 @@ export default function FestiveCanvas({ season }) {
       flake: load('/snowflake.png'),
       kevum: load('/kevum.png'),
       kokis: load('/kokis.png'),
+      asmi: load('/asmi.png'),
       lantern: load('/lantern.png'),
+      ghost:  load('/special/ghost.png'),
+      ghost2: load('/special/ghost2.png'),
+      ghost3: load('/special/ghost3.png'),
     }
 
     let dots = [], items = []
@@ -34,19 +38,21 @@ export default function FestiveCanvas({ season }) {
         speed: rand(0.3, 0.8), phase: rand(0, 6.28), rot: rand(0, 6.28), spin: rand(-0.012, 0.012),
       }))
     }
-
     if (season === 'newyear') {
+      const kinds = ['kevum', 'kokis', 'asmi']
       items = Array.from({ length: 18 }, (_, i) => ({
-        type: i % 2 ? 'kokis' : 'kevum', x: rand(0, w), y: rand(-h, h), size: rand(32, 52),
+        type: kinds[i % 3], x: rand(0, w), y: rand(-h, h), size: rand(32, 52),
         speed: rand(0.6, 1.3), phase: rand(0, 6.28), rot: rand(0, 6.28), spin: rand(-0.02, 0.02),
       }))
     }
 
-    if (season === 'vesak') {
-      items = Array.from({ length: 14 }, () => ({
-        type: 'lantern', x: rand(0, w),
+    if (season === 'vesak' || season === 'halloween') {
+      const kinds = season === 'halloween' ? ['ghost', 'ghost2', 'ghost3'] : ['lantern']
+      items = Array.from({ length: 14 }, (_, i) => ({
+        type: kinds[i % kinds.length],
+        x: rand(0, w),
         y: h + rand(60, h * 1.3),          // pahalin patan gena udata
-        size: rand(30, 50),                // uchchaya (px)
+        size: season === 'halloween' ? rand(60, 90) : rand(32, 52),                // uchchaya (px)
         speed: rand(0.5, 1.1), phase: rand(0, 6.28), rot: 0, spin: 0,
       }))
     }
@@ -71,7 +77,7 @@ export default function FestiveCanvas({ season }) {
         const img = imgs[t.type]
         if (!img) continue                       // safety
 
-        if (t.type === 'lantern') {              // yatin udata
+        if (t.type === 'lantern' || t.type.startsWith('ghost'))  {              // yatin udata
           t.y -= t.speed
           if (t.y < -150) { t.y = h + rand(60, 200); t.x = rand(0, w) }
           if (img.complete && img.naturalWidth) {
@@ -91,11 +97,9 @@ export default function FestiveCanvas({ season }) {
         ctx.drawImage(img, -t.size / 2, -t.size / 2, t.size, t.size)
         ctx.restore()
       }
-
       raf = requestAnimationFrame(draw)
     }
     draw()
-
     return () => { cancelAnimationFrame(raf); removeEventListener('resize', resize) }
   }, [season])
 
