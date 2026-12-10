@@ -2,21 +2,17 @@ import { useEffect, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import Topbar from './Topbar'
+import SupportChat from '../SupportChat'
 import { useAuth } from '../../store/auth'
 import { useBranch } from '../../store/branch'
 
-
 export default function AppLayout() {
   const user = useAuth((s) => s.user)
+  const fetchMe = useAuth((s) => s.fetchMe)
   const { branchId, setBranch } = useBranch()
   const [collapsed, setCollapsed] = useState(false)
-  const fetchMe = useAuth((s) => s.fetchMe)
-  
-  useEffect(() => {
-    window.addEventListener('focus', fetchMe)    // වෙන කෙනෙක් අලුත් location එකක් හැදුවොත්, window එකට ආයෙත් එනකොට selector එක refresh වෙනවා
-    return () => window.removeEventListener('focus', fetchMe)
-  }, [])
 
+  // saved branch එක user ට අයිති නැත්නම් default එකට මාරු කරන්න
   useEffect(() => {
     if (!user) return
     const ids = user.branches.map((b) => b.id)
@@ -26,6 +22,13 @@ export default function AppLayout() {
     }
   }, [user])
 
+  // window එකට ආයෙත් එනකොට user / locations refresh
+  useEffect(() => {
+    const f = () => fetchMe()
+    window.addEventListener('focus', f)
+    return () => window.removeEventListener('focus', f)
+  }, [])
+
   return (
     <div className="flex h-screen bg-slate-50">
       <Sidebar collapsed={collapsed} />
@@ -33,6 +36,7 @@ export default function AppLayout() {
         <Topbar onToggle={() => setCollapsed(!collapsed)} />
         <main className="flex-1 overflow-y-auto"><Outlet /></main>
       </div>
+      <SupportChat />
     </div>
   )
 }

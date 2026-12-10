@@ -39,5 +39,10 @@ return [
         'key' => env('ANTHROPIC_API_KEY'),
         'model' => env('ANTHROPIC_MODEL', 'claude-sonnet-5-5'),
     ],
+   'support' => [
+        'company' => env('COMPANY_NAME', 'DK Pharmacy'),
+        'url' => env('SUPPORT_API_URL'),      // support site එකේ API (අවශ්‍ය නම් විතරයි)
+        'key' => env('SUPPORT_API_KEY'),      // shared secret එක (webhook එකටත්)
+    ],
 
 ];
