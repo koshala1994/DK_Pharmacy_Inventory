@@ -138,10 +138,12 @@ function MicButton({ rec }) {
 function ChatThread({ ticket, onStatus }) {
   const [msgs, setMsgs] = useState([])
   const [events, setEvents] = useState([])
+  const [temps, setTemps] = useState([])          // යවමින් ඉන්න messages (server list එකට එනකම්)
   const [status, setStatus] = useState(ticket.status)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [loadErr, setLoadErr] = useState('')
   const rec = useRecorder()
   const lastId = useRef(0)
   const bottom = useRef(null)
@@ -149,22 +151,28 @@ function ChatThread({ ticket, onStatus }) {
   const load = async () => {
     try {
       const { data } = await api.get(`/support/tickets/${ticket.id}/messages`, { params: { after: lastId.current } })
-      if (data.messages?.length) {
+      setLoadErr('')
+      const fresh = Array.isArray(data.messages) ? data.messages : []
+      if (fresh.length) {
         setMsgs((cur) => {
           const have = new Set(cur.map((m) => m.id))
-          const merged = [...cur, ...data.messages.filter((m) => !have.has(m.id))]
-          lastId.current = merged.reduce((mx, m) => Math.max(mx, m.id), 0)
+          const merged = [...cur, ...fresh.filter((m) => !have.has(m.id))]
+          lastId.current = merged.reduce((mx, m) => Math.max(mx, Number(m.id) || 0), 0)
           return merged
         })
+        // server එකේ ආපු මගේ messages වලට අදාළ temp ඉවත් කරනවා
+        setTemps((cur) => cur.filter((t) => !fresh.some((m) => m.from === 'me' && (m.body || '') === t.body)))
       }
-      setEvents(data.events || [])
+      setEvents(Array.isArray(data.events) ? data.events : [])
       if (data.status) { setStatus(data.status); onStatus?.(ticket.id, data.status) }
-    } catch { /* network awulak: ilaga poll eke aye */ }
+    } catch (e) {
+      setLoadErr(e.response?.data?.message || 'Messages load wuna na.')
+    }
   }
 
   useEffect(() => {
     lastId.current = 0
-    setMsgs([]); setEvents([])
+    setMsgs([]); setEvents([]); setTemps([])
     load()
     const t = setInterval(load, CHAT_POLL_MS)
     return () => clearInterval(t)
@@ -176,22 +184,42 @@ function ChatThread({ ticket, onStatus }) {
     ...events.map((e, i) => ({ kind: 'ev', at: new Date(e.at).getTime(), e, i })),
   ].sort((a, b) => a.at - b.at)
 
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [items.length])
+  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [items.length, temps.length])
 
   const closed = status === 'resolved'
+
+  // Job එකට යවපු original message එක (server list එකේ නැත්නම් විතරක්)
+  const showJob =
+    (ticket.message || ticket.has_audio) &&
+    !msgs.some((m) => m.from === 'me' && ticket.message && m.body === ticket.message)
 
   const send = async (ev) => {
     ev.preventDefault()
     if (busy || rec.recording || (!text.trim() && !rec.audio)) return
+
+    const body = text.trim()
     const fd = new FormData()
-    if (text.trim()) fd.append('message', text.trim())
+    if (body) fd.append('message', body)
     if (rec.audio) fd.append('audio', rec.audio.blob, 'voice.webm')
+
+    const tmp = { id: `tmp-${Date.now()}`, body, audio: !!rec.audio, created_at: new Date().toISOString() }
+    setTemps((t) => [...t, tmp])
+    setText('')
     setBusy(true); setErr('')
+
     try {
-      await api.post(`/support/tickets/${ticket.id}/messages`, fd)
-      setText(''); rec.reset()
+      const { data } = await api.post(`/support/tickets/${ticket.id}/messages`, fd)
+      rec.reset()
+      // Support site එක හදපු message එක ආපහු දුන්නා නම් වහාම පෙන්නනවා
+      if (data && data.id !== undefined && (data.body !== undefined || data.audio_url !== undefined)) {
+        setMsgs((cur) => (cur.some((m) => m.id === data.id) ? cur : [...cur, data]))
+        setTemps((cur) => cur.filter((t) => t.id !== tmp.id))
+        lastId.current = Math.max(lastId.current, Number(data.id) || 0)
+      }
       await load()
     } catch (e) {
+      setTemps((cur) => cur.filter((t) => t.id !== tmp.id))
+      setText(body)
       setErr(e.response?.data?.message || 'Yawanna bari una.')
     }
     setBusy(false)
@@ -200,7 +228,33 @@ function ChatThread({ ticket, onStatus }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 space-y-2 overflow-y-auto bg-slate-50 p-3">
-        {items.length === 0 && <div className="py-10 text-center text-sm text-slate-400">Thama messages na.</div>}
+        {loadErr && (
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-red-50 p-2 text-xs text-red-600">
+            <span>{loadErr}</span>
+            <button type="button" onClick={load} className="underline">Retry</button>
+          </div>
+        )}
+
+        {/* Job request (මුලින්ම යැව්ව message එක) */}
+        {showJob && (
+          <div className="flex justify-end">
+            <div className="max-w-[80%] rounded-2xl bg-indigo-600 px-3 py-2 text-sm text-white">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-white/70">Job request</div>
+              {ticket.message && <div className="whitespace-pre-wrap break-words">{ticket.message}</div>}
+              {ticket.has_audio && (
+                <div className="mt-1 flex items-center gap-1 text-xs text-white/80"><Mic size={12} /> Voice message yawwa</div>
+              )}
+              <div className="mt-1 text-[10px] text-white/70">
+                {new Date(ticket.created_at).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {items.length === 0 && temps.length === 0 && !showJob && !loadErr && (
+          <div className="py-10 text-center text-sm text-slate-400">Thama messages na.</div>
+        )}
+
         {items.map((it) => {
           if (it.kind === 'ev') {
             return (
@@ -223,6 +277,17 @@ function ChatThread({ ticket, onStatus }) {
             </div>
           )
         })}
+
+        {/* යවමින් ඉන්න messages */}
+        {temps.map((t) => (
+          <div key={t.id} className="flex justify-end">
+            <div className="max-w-[80%] rounded-2xl bg-indigo-600/60 px-3 py-2 text-sm text-white">
+              {t.body && <div className="whitespace-pre-wrap break-words">{t.body}</div>}
+              {t.audio && <div className="flex items-center gap-1 text-xs"><Mic size={12} /> Voice message</div>}
+              <div className="mt-1 text-[10px] text-white/70">Sending...</div>
+            </div>
+          </div>
+        ))}
         <div ref={bottom} />
       </div>
 
@@ -275,8 +340,7 @@ export default function SupportChat() {
   const pendingFeedback = jobs.find((j) => j.status === 'awaiting_feedback' && !j.rating)
   const selectedLoc = profile?.locations?.find((l) => String(l.id) === String(locationId))
 
-  const loadJobs = () =>
-    api.get('/support/tickets').then(({ data }) => setJobs(data)).catch(() => {})
+  const loadJobs = () => api.get('/support/tickets').then(({ data }) => setJobs(Array.isArray(data) ? data : [])).catch(() => {})
 
   useEffect(() => {
     loadJobs()
@@ -288,6 +352,11 @@ export default function SupportChat() {
     setProfileState('loading'); setProfileMsg('')
     api.get('/support/profile')
       .then(({ data }) => {
+        if (!Array.isArray(data?.locations)) {
+          setProfileMsg('Support profile API response eka wattai. routes/api.php eke parana /support/profile route eka (SupportController) thama thiyenawa.')
+          setProfileState('error')
+          return
+        }
         setProfile(data)
         // default location = දැන් login වෙලා ඉන්න location එක
         setLocationId((prev) => prev
@@ -471,12 +540,12 @@ export default function SupportChat() {
                       <div className="flex items-center gap-2"><Phone size={14} className="text-slate-400" />{profile.contact}</div>
                       <div>
                         <div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-600"><MapPin size={13} /> Location</div>
-                        {profile.locations.length === 0 ? (
+                        {(profile.locations ?? []).length === 0 ? (
                           <div className="text-xs text-red-500">Oyata location ekak assign karala nehe. Warehouses → Locations eken add karanna.</div>
                         ) : (
                           <>
                             <select value={locationId} onChange={(e) => setLocationId(e.target.value)} className={inputCls(errors.location)}>
-                              {profile.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                              {(profile.locations ?? []).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                             </select>
                             <div className="mt-1 text-xs text-slate-500">{selectedLoc?.address}</div>
                           </>

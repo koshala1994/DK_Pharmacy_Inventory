@@ -7,7 +7,7 @@ use App\Http\Controllers\Api\{
     PrescriptionController, ProductController, PurchaseController, RoleController,
     SaleController, StockOverviewController, StockRequestController, StrengthController,
     SupplierController, TransferController, UserController, CompanyProfileController, 
-    SupportController, StockAdjustmentController, CustomerController, SupportProfileController,
+    StockAdjustmentController, CustomerController, SupportProfileController,
     SupportTicketController
 };
 use Illuminate\Support\Facades\Route;
@@ -15,7 +15,6 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('v1')->group(function () {
 
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
-    Route::post('/support/webhook', [SupportController::class, 'webhook'])->middleware('throttle:60,1');
     Route::middleware(['auth:sanctum', 'branch'])->group(function () {
 
         Route::get('/me', [AuthController::class, 'me']);
@@ -183,21 +182,5 @@ Route::prefix('v1')->group(function () {
         Route::post('/notifications/read-all', [NotificationController::class, 'readAll']);
         Route::post('/notifications/{notification}/read', [NotificationController::class, 'read']);
 
-        // Support site eken resolved kiyala call karana eka (login nathuwa, secret key eken)
-        Route::post('/support/webhook/status', [SupportController::class, 'webhook']);
-        Route::middleware('auth:sanctum')->group(function () {
-
-            // Settings > Company details
-            // permission tree thiyenawanam: ->middleware('can:settings.company') wage ekak danna
-            Route::get('/settings/company',  [CompanyProfileController::class, 'show']);
-            Route::put('/settings/company',  [CompanyProfileController::class, 'update']);
-
-            // Support chat widget
-            Route::get('/support/profile',                 [SupportController::class, 'profile']);
-            Route::get('/support/jobs',                    [SupportController::class, 'index']);
-            Route::post('/support/jobs',                   [SupportController::class, 'store']);
-            Route::post('/support/jobs/{job}/feedback',    [SupportController::class, 'feedback']);
-            Route::post('/support/jobs/{job}/dev-resolve', [SupportController::class, 'devResolve']); // local witharai
-        });
     });
 });

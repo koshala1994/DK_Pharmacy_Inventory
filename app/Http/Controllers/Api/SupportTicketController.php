@@ -15,6 +15,18 @@ class SupportTicketController extends Controller
 {
     private const STATUSES = ['open', 'assigned', 'in_progress', 'awaiting_feedback', 'finishing', 'resolved'];
 
+    // Support site එකේ වෙනස් නම් වලට
+    private const ALIASES = [
+        'new' => 'open', 'pending' => 'open',
+        'inprogress' => 'in_progress', 'in-progress' => 'in_progress', 'processing' => 'in_progress', 'working' => 'in_progress',
+        'feedback' => 'awaiting_feedback', 'feedback_requested' => 'awaiting_feedback',
+        'feedback_pending' => 'awaiting_feedback', 'pending_feedback' => 'awaiting_feedback',
+        'awaiting-feedback' => 'awaiting_feedback',
+        'completed' => 'resolved', 'closed' => 'resolved', 'done' => 'resolved',
+    ];
+
+    private const RANK = ['open' => 0, 'assigned' => 1, 'in_progress' => 2, 'awaiting_feedback' => 3, 'finishing' => 4, 'resolved' => 5];
+
     // ------------------------------------------------------------- helpers
     private function client()
     {
@@ -32,7 +44,22 @@ class SupportTicketController extends Controller
 
     private function mapStatus(?string $s): string
     {
-        return in_array($s, self::STATUSES, true) ? $s : 'open';
+        $k = strtolower(trim((string) $s));
+        $k = self::ALIASES[$k] ?? $k;
+        return in_array($k, self::STATUSES, true) ? $k : 'open';
+    }
+
+    // status + feedback_requested_at දෙකම බලලා
+    private function statusFrom(array $row): string
+    {
+        $s = $this->mapStatus($row['status'] ?? null);
+
+        if (! empty($row['feedback_requested_at']) && empty($row['rating'])
+            && ! in_array($s, ['finishing', 'resolved'], true)) {
+            return 'awaiting_feedback';
+        }
+
+        return $s;
     }
 
     private function owned(Request $request, SupportTicket $ticket): void
@@ -63,7 +90,7 @@ class SupportTicketController extends Controller
                     $map = collect($res->json())->keyBy('ref');
                     foreach ($live as $t) {
                         if ($row = $map->get((int) $t->remote_ref)) {
-                            $t->status = $this->mapStatus($row['status'] ?? null);
+                            $t->status = $this->statusFrom((array) $row);
                             if (! empty($row['rating'])) $t->rating = $row['rating'];
                             $t->save();
                         }
@@ -135,7 +162,7 @@ class SupportTicketController extends Controller
             'location_id' => $loc['id'],
             'message'     => $request->input('message'),
             'has_audio'   => $request->hasFile('audio'),
-            'status'      => $this->mapStatus($res->json('status')),
+            'status'      => $this->statusFrom((array) $res->json()),
         ]);
 
         return response()->json($ticket, 201);
@@ -186,9 +213,14 @@ class SupportTicketController extends Controller
             return $this->fail($res);
         }
 
-        $status = $this->mapStatus($res->json('status'));
-        if ($status !== $ticket->status) {
+        $status = $this->statusFrom((array) $res->json());
+
+        // Chat poll එකෙන් status එක ඉදිරියට විතරයි යන්නේ (පස්සට නෙවෙයි).
+        // පස්සට යන්න ඕන නම් ඒක Jobs list එකේ (index) source of truth එකෙන් වෙනවා.
+        if (self::RANK[$status] > self::RANK[$ticket->status] ?? 0) {
             $ticket->update(['status' => $status]);
+        } else {
+            $status = $ticket->status;
         }
 
         return response()->json([
