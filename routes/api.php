@@ -6,7 +6,9 @@ use App\Http\Controllers\Api\{
     PermissionTreeController, PosController, PosDraftController, PosTerminalController,
     PrescriptionController, ProductController, PurchaseController, RoleController,
     SaleController, StockOverviewController, StockRequestController, StrengthController,
-    SupplierController, TransferController, UserController, CompanyProfileController, SupportController
+    SupplierController, TransferController, UserController, CompanyProfileController, 
+    SupportController, StockAdjustmentController, CustomerController, SupportProfileController,
+    SupportTicketController
 };
 use Illuminate\Support\Facades\Route;
 
@@ -19,12 +21,17 @@ Route::prefix('v1')->group(function () {
         Route::get('/me', [AuthController::class, 'me']);
         Route::post('/logout', [AuthController::class, 'logout']);
         
-        // ---- Support chat ----
-        Route::get('/support/profile', [SupportController::class, 'profile']);
-        Route::get('/support/tickets', [SupportController::class, 'index']);
-        Route::post('/support/tickets', [SupportController::class, 'store']);
-        Route::get('/support/tickets/{ticket}/voice', [SupportController::class, 'voice']);
-        Route::post('/support/tickets/{ticket}/feedback', [SupportController::class, 'feedback']);
+        // ---- Settings: company profile ----
+        Route::get('/settings/company', [CompanyProfileController::class, 'show'])->middleware('permission:settings.company.view');
+        Route::put('/settings/company', [CompanyProfileController::class, 'update'])->middleware('permission:settings.company.edit');
+
+        // ---- Support chat (Support site එකට proxy) ----
+        Route::get('/support/profile', [SupportProfileController::class, 'show']);
+        Route::get('/support/tickets', [SupportTicketController::class, 'index']);
+        Route::post('/support/tickets', [SupportTicketController::class, 'store']);
+        Route::post('/support/tickets/{ticket}/feedback', [SupportTicketController::class, 'feedback']);
+        Route::get('/support/tickets/{ticket}/messages', [SupportTicketController::class, 'messages']);
+        Route::post('/support/tickets/{ticket}/messages', [SupportTicketController::class, 'sendMessage']);
 
         // ---- Permission tree + Roles ----
         Route::get('/permissions/tree', PermissionTreeController::class)
@@ -81,6 +88,12 @@ Route::prefix('v1')->group(function () {
         Route::get('/inventory/bin-card', [InventoryController::class, 'binCard'])->middleware('permission:inventory.stock.view');
         Route::get('/inventory/products', [StockOverviewController::class, 'index'])->middleware('permission:inventory.stock.view');
 
+        // ---- Stock adjustments ---- (batches {adjustment} එකට උඩින්)
+        Route::get('/adjustments', [StockAdjustmentController::class, 'index'])->middleware('permission:inventory.adjustment.view');
+        Route::get('/adjustments/batches', [StockAdjustmentController::class, 'batches'])->middleware('permission:inventory.adjustment.create');
+        Route::get('/adjustments/{adjustment}', [StockAdjustmentController::class, 'show'])->middleware('permission:inventory.adjustment.view');
+        Route::post('/adjustments', [StockAdjustmentController::class, 'store'])->middleware('permission:inventory.adjustment.create');
+
         // ---- POS ---- (catalog, terminals, draft, held bills)
         Route::get('/pos/products', [PosController::class, 'products'])->middleware('permission:pos.sale.create');
         Route::get('/pos/catalog', [PosController::class, 'catalog'])->middleware('permission:pos.sale.create');
@@ -94,6 +107,20 @@ Route::prefix('v1')->group(function () {
         Route::get('/held-sales', [HeldSaleController::class, 'index'])->middleware('permission:pos.sale.hold');
         Route::post('/held-sales', [HeldSaleController::class, 'store'])->middleware('permission:pos.sale.hold');
         Route::delete('/held-sales/{heldSale}', [HeldSaleController::class, 'destroy'])->middleware('permission:pos.sale.hold');
+
+        // ---- POS customers ----
+        Route::get('/pos/customers', [CustomerController::class, 'posSearch'])->middleware('permission:pos.sale.create');
+        Route::post('/pos/customers', [CustomerController::class, 'posStore'])->middleware('permission:customers.customer.create');
+
+        // ---- Customers ----
+        Route::get('/customers', [CustomerController::class, 'index'])->middleware('permission:customers.customer.view');
+        Route::post('/customers', [CustomerController::class, 'store'])->middleware('permission:customers.customer.create');
+        Route::get('/customers/{customer}', [CustomerController::class, 'show'])->middleware('permission:customers.customer.view');
+        Route::get('/customers/{customer}/ledger', [CustomerController::class, 'ledger'])->middleware('permission:customers.customer.view');
+        Route::put('/customers/{customer}', [CustomerController::class, 'update'])->middleware('permission:customers.customer.edit');
+        Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->middleware('permission:customers.customer.delete');
+        Route::post('/customers/{customer}/payments', [CustomerController::class, 'payment'])->middleware('permission:customers.payment.receive');
+        Route::post('/customers/{customer}/adjust', [CustomerController::class, 'adjust'])->middleware('permission:customers.customer.edit');
 
         // ---- Prescriptions (AI) ----
         Route::get('/prescriptions', [PrescriptionController::class, 'index'])->middleware('permission:pos.prescription.view|pos.prescription.upload|pos.prescription.verify');

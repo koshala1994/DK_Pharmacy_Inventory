@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Search, Barcode, Minus, Plus, Trash2, Banknote, CreditCard, Landmark, MoreHorizontal,
-  Check, Printer, FileUp, Pause, ShoppingCart, X, Play, ClipboardList, Monitor, FileCheck,
+  Check, Printer, FileUp, Pause, ShoppingCart, X, Play, ClipboardList, Monitor, FileCheck, Users,
 } from 'lucide-react'
 import api from '../api/client'
 import { useAuth } from '../store/auth'
 import { useBranch } from '../store/branch'
 import Receipt from '../components/Receipt'
 import PrescriptionPanel from '../components/PrescriptionPanel'
+import CustomerPicker from '../components/CustomerPicker'
 import usePosCatalog from '../hooks/usePosCatalog'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1'
@@ -64,6 +65,8 @@ export default function POS() {
   const canDiscount = can('pos.sale.discount')
   const canHold = can('pos.sale.hold')
   const canRx = can('pos.prescription.upload')
+  const canCredit = can('customers.credit.sell')
+  const canNewCustomer = can('customers.customer.create')
   const branchId = useBranch((s) => s.branchId)
   const catalog = usePosCatalog(branchId)
 
@@ -99,10 +102,12 @@ export default function POS() {
   const [restoreMsg, setRestoreMsg] = useState('')
   const [payTab, setPayTab] = useState('Cash')
   const [received, setReceived] = useState('')
+  const [paidNow, setPaidNow] = useState('')              // Credit sale: අතට දුන්න ගාණ
   const [payRef, setPayRef] = useState('')
   const [discount, setDiscount] = useState(0)
+  const [customer, setCustomer] = useState(null)          // null = walk-in
   const [rxOk, setRxOk] = useState(false)
-  const [rxAttached, setRxAttached] = useState(null)     // verify කරපු prescription: {id, rx_no}
+  const [rxAttached, setRxAttached] = useState(null)      // verify කරපු prescription: {id, rx_no}
   const [saving, setSaving] = useState(false)
   const [saleErr, setSaleErr] = useState('')
   const [receipt, setReceipt] = useState(null)
@@ -164,7 +169,7 @@ export default function POS() {
         setRxAttached(saved.prescription || null)
         hadDraft.current = true
         setRestoreMsg(
-          `කලින් අවසන් නොකළ bill එක restore කළා (${lines.length} items).` +
+          `කලින් අවසන් නොකළ bill එක restore කළා (${lines.length} items). Customer කෙනෙක් නම් ආයෙත් තෝරන්න.` +
           (dropped ? ` Stock/expiry වෙනස් වීම නිසා ${dropped} item එකක් අයින් වුණා.` : '')
         )
       })
@@ -317,9 +322,18 @@ export default function POS() {
   const change = Math.max(0, (Number(received) || 0) - total)
   const needsRx = cart.some((i) => i.rx)
 
+  // Credit sale
+  const paid = Number(paidNow) || 0
+  const creditAmt = Math.max(0, total - paid)
+  const custBal = customer ? Number(customer.balance) : 0
+  const custLimit = customer ? Number(customer.credit_limit) : 0
+  const overLimit = !!customer && customer.credit_allowed && custLimit > 0 && custBal + creditAmt > custLimit + 0.001
+
   function resetSale() {
-    setCart([]); setReceived(''); setPayRef(''); setDiscount(0)
+    setCart([]); setReceived(''); setPaidNow(''); setPayRef(''); setDiscount(0)
+    setCustomer(null)
     setRxOk(false); setRxAttached(null); setSaleErr('')
+    if (payTab === 'Credit') setPayTab('Cash')
   }
 
   function newSale() {
@@ -334,6 +348,12 @@ export default function POS() {
     if (!terminal) { setPickTerminal(true); return setSaleErr('මුලින් මේ PC එකේ POS terminal එක තෝරන්න.') }
     if (payTab === 'Cash' && (Number(received) || 0) + 0.005 < total)
       return setSaleErr('Received amount එක total එකට වඩා අඩුයි.')
+    if (payTab === 'Credit') {
+      if (!customer) return setSaleErr('Credit sale එකකට උඩින් customer කෙනෙක් තෝරන්න.')
+      if (!customer.credit_allowed) return setSaleErr('මේ customer ට credit දීලා නැහැ (Customers page එකෙන් Credit allowed කරන්න).')
+      if (paid >= total) return setSaleErr('Paid amount එක total එකට සමානයි / වැඩියි. Credit නෙවෙයි, Cash තෝරන්න.')
+      if (overLimit) return setSaleErr('Credit limit එක ඉක්මවනවා.')
+    }
     if (needsRx && !rxAttached && !rxOk)
       return setSaleErr('Prescription medicines තියෙනවා. Prescription එක scan කරලා verify කරන්න, නැත්නම් පරීක්ෂා කළා කියලා tick කරන්න.')
 
@@ -341,6 +361,7 @@ export default function POS() {
     try {
       const { data } = await api.post('/sales', {
         terminal_id: terminal.id,
+        customer_id: customer?.id ?? null,
         prescription_id: rxAttached?.id ?? null,
         items: cart.map((i) => ({
           batch_id: i.key, qty: i.qty, disc: Number(i.disc) || 0, disc_type: i.discType,
@@ -348,7 +369,8 @@ export default function POS() {
         bill_discount_percent: Number(discount) || 0,
         payment_method: payTab.toLowerCase(),
         payment_ref: payRef || null,
-        received_amount: payTab === 'Cash' ? Number(received) || 0 : total,
+        received_amount: payTab === 'Cash' ? Number(received) || 0 : payTab === 'Credit' ? paid : total,
+        paid_now: payTab === 'Credit' ? paid : undefined,
         rx_verified: rxOk,
       })
 
@@ -358,6 +380,8 @@ export default function POS() {
         total: Number(data.total),
         received: Number(data.received_amount),
         change: Number(data.change_amount),
+        credit: Number(data.credit_amount),
+        customer: data.customer?.name || null,
         method: data.payment_method,
       })
       if (autoReceipt) setReceipt(data)
@@ -377,6 +401,8 @@ export default function POS() {
   }
 
   const batchRows = results.flatMap((p) => p.batches.map((b, idx) => ({ p, b, idx, multi: p.batches.length > 1 })))
+  const payTabs = [['Cash', Banknote], ['Card', CreditCard], ['Bank', Landmark], ['Other', MoreHorizontal],
+    ...(canCredit ? [['Credit', Users]] : [])]
 
   return (
     <div className="p-4 space-y-4">
@@ -429,6 +455,11 @@ export default function POS() {
         {/* LEFT: cart + payment */}
         <div className="xl:col-span-2 space-y-4">
           <div className="bg-white rounded-2xl border p-4">
+            {/* Customer */}
+            <div className="mb-3">
+              <CustomerPicker customer={customer} onChange={setCustomer} canCreate={canNewCustomer} />
+            </div>
+
             {/* Search */}
             <div className="relative flex gap-2">
               <div className="flex-1 flex items-center gap-2 border rounded-xl px-3 py-2">
@@ -552,9 +583,9 @@ export default function POS() {
             {/* Payment */}
             <div className="bg-white rounded-2xl border p-4">
               {settled && !cart.length && (
-                <div className="mb-3 rounded-xl border-2 border-green-500 bg-green-50 p-3">
+                <div className={`mb-3 rounded-xl border-2 p-3 ${settled.credit > 0 ? 'border-amber-500 bg-amber-50' : 'border-green-500 bg-green-50'}`}>
                   <div className="flex items-center justify-between text-sm text-green-800">
-                    <span className="font-semibold">✓ {settled.invoice}</span>
+                    <span className="font-semibold">✓ {settled.invoice}{settled.customer ? ` · ${settled.customer}` : ''}</span>
                     <button onClick={() => lastSale && setReceipt(lastSale)} className="underline">
                       Print / view receipt
                     </button>
@@ -569,15 +600,17 @@ export default function POS() {
                       <div className="font-bold">{money(settled.received)}</div>
                     </div>
                     <div>
-                      <div className="text-xs text-slate-500">Balance</div>
-                      <div className="text-2xl font-extrabold text-green-700">{money(settled.change)}</div>
+                      <div className="text-xs text-slate-500">{settled.credit > 0 ? 'On credit' : 'Balance'}</div>
+                      <div className={`text-2xl font-extrabold ${settled.credit > 0 ? 'text-amber-700' : 'text-green-700'}`}>
+                        {money(settled.credit > 0 ? settled.credit : settled.change)}
+                      </div>
                     </div>
                   </div>
                 </div>
               )}
 
-              <div className="flex gap-1 mb-3">
-                {[['Cash', Banknote], ['Card', CreditCard], ['Bank', Landmark], ['Other', MoreHorizontal]].map(([n, Icon]) => (
+              <div className="flex gap-1 mb-3 flex-wrap">
+                {payTabs.map(([n, Icon]) => (
                   <button key={n} onClick={() => setPayTab(n)}
                     className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm ${
                       payTab === n ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-600'}`}>
@@ -599,6 +632,35 @@ export default function POS() {
                     <span className="text-slate-600">Change</span>
                     <span className="bg-green-100 text-green-800 font-bold rounded-lg px-4 py-2 text-lg">{money(change)}</span>
                   </div>
+                </>
+              ) : payTab === 'Credit' ? (
+                <>
+                  {!customer && (
+                    <div className="bg-amber-50 text-amber-800 text-sm rounded-lg p-2 mb-3">
+                      Credit sale එකකට උඩින් <b>customer කෙනෙක්</b> තෝරන්න.
+                    </div>
+                  )}
+                  {customer && !customer.credit_allowed && (
+                    <div className="bg-red-50 text-red-700 text-sm rounded-lg p-2 mb-3">
+                      මේ customer ට credit දීලා නැහැ. Customers page එකෙන් "Credit allowed" කරන්න.
+                    </div>
+                  )}
+                  <label className="text-sm text-slate-600">Paid now (අතට දුන්න ගාණ, optional)</label>
+                  <input value={paidNow} onChange={(e) => setPaidNow(e.target.value)} placeholder="0.00"
+                    className="w-full border rounded-xl p-2 text-right text-xl font-semibold mb-3" />
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600">On credit</span>
+                    <span className="bg-amber-100 text-amber-800 font-bold rounded-lg px-4 py-2 text-lg">{money(creditAmt)}</span>
+                  </div>
+                  {customer && (
+                    <div className="text-xs text-slate-500 mt-2">
+                      දැනට හිඟය {money(custBal)} → මේ bill එකෙන් පස්සේ <b>{money(custBal + creditAmt)}</b>
+                      {custLimit > 0 && <> · Limit {money(custLimit)}</>}
+                    </div>
+                  )}
+                  {overLimit && (
+                    <div className="bg-red-50 text-red-700 text-sm rounded-lg p-2 mt-2">Credit limit එක ඉක්මවනවා.</div>
+                  )}
                 </>
               ) : (
                 <>

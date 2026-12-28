@@ -22,12 +22,12 @@ export const menu = [
   { label: 'Inventory', icon: Boxes, perm: ['inventory.stock.view', 'inventory.itemtransfer.view', 'inventory.request.view'], children: [
     { label: 'Stock', path: '/inventory', perm: 'inventory.stock.view' },
     { label: 'Stock by Product', path: '/inventory/products', perm: 'inventory.stock.view' },
+    { label: 'Stock Adjustments', path: '/inventory/adjustments', perm: 'inventory.adjustment.view' },
     { label: 'Bin Card', path: '/inventory/bin-card', perm: 'inventory.stock.view' },
     { label: 'Stock Requests', path: '/requests', perm: 'inventory.request.view' },
     { label: 'New Request', path: '/requests/new', perm: 'inventory.request.create' },
     { label: 'Item Transfers', path: '/item-transfers', perm: 'inventory.itemtransfer.view' },
     { label: 'New Item Transfer', path: '/item-transfers/new', perm: 'inventory.itemtransfer.create' },
-    { label: 'Adjustments', path: '/inventory/adjustments', perm: 'inventory.stock.adjust' },
   ]},
   { label: 'Warehouses', icon: Warehouse, perm: ['inventory.location.view', 'inventory.tgn.view'], children: [
     { label: 'Locations', path: '/warehouses/locations', perm: 'inventory.location.view' },
@@ -46,5 +46,6 @@ export const menu = [
     { label: 'Users', path: '/settings/users', perm: 'settings.users.view' },
     { label: 'Roles & Permissions', path: '/settings/roles', perm: 'settings.roles.view' },
     { label: 'General', path: '/settings/general', perm: 'settings.general.view' },
+    { label: 'Company Profile', path: '/settings/company', perm: 'settings.company.view' },
   ]},
 ]

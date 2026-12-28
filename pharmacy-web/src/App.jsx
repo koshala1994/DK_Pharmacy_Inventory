@@ -29,6 +29,11 @@ import Terminals from './pages/warehouses/Terminals'
 import Festive from './components/Festive'
 import StockOverview from './pages/inventory/StockOverview'
 import Prescriptions from './pages/sales/Prescriptions'
+import Adjustments from './pages/inventory/Adjustments'
+import NewAdjustment from './pages/inventory/NewAdjustment'
+import Customers from './pages/customers/Customers'
+import CustomerDetail from './pages/customers/CustomerDetail'
+import CompanyProfile from './pages/settings/CompanyProfile'
 
 // permission එක තියෙනවා නම් විතරක් page එක
 const guarded = (perm, path, element) => (
@@ -87,9 +92,15 @@ export default function App() {
 
             {guarded('inventory.request.view', '/requests', <Requests />)}
             {guarded('inventory.request.create', '/requests/new', <NewRequest />)}
+            {guarded('inventory.adjustment.view', '/inventory/adjustments', <Adjustments />)}
+            {guarded('inventory.adjustment.create', '/inventory/adjustments/new', <NewAdjustment />)}
+
+            {guarded('customers.customer.view', '/customers', <Customers />)}
+            {guarded('customers.customer.view', '/customers/:id', <CustomerDetail />)}
 
             {guarded('settings.users.view', '/settings/users', <Users />)}
             {guarded('settings.roles.view', '/settings/roles', <Roles />)}
+            {guarded('settings.company.view', '/settings/company', <CompanyProfile />)}
 
             {/* තාම හදලා නැති pages */}
             <Route path="/customers" element={P('Customers')} />

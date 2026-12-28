@@ -104,3 +104,71 @@ export function returnDoc(r) {
     signatures: ['Cashier', 'Customer'],
   }
 }
+// Stock adjustment note
+export function adjustmentDoc(a) {
+  const REASON = {
+    count: 'Stock take correction', damaged: 'Damaged', expired: 'Expired write-off',
+    lost: 'Lost / Theft', found: 'Found / Surplus', sample: 'Free sample / Internal use', other: 'Other',
+  }
+  const sign = (n) => (n > 0 ? `+${n}` : String(n))
+
+  return {
+    title: 'STOCK ADJUSTMENT NOTE',
+    number: a.adj_no,
+    location: a.branch?.name,
+    meta: [
+      ['Reason', REASON[a.reason] || a.reason],
+      ['Mode', a.mode === 'count' ? 'Stock take count' : 'Change (+/-)'],
+      ['Notes', a.notes || '-'],
+    ],
+    meta2: [['Date', dt(a.created_at)], ['By', a.user?.name || '-']],
+    columns: [
+      { label: '#' }, { label: 'Item' }, { label: 'Batch' },
+      { label: 'Before', align: 'right' }, { label: 'After', align: 'right' }, { label: 'Diff', align: 'right' },
+    ],
+    rows: a.items.map((i, idx) => ({
+      cells: [
+        idx + 1,
+        `${i.product_name} ${i.strength || ''}`.trim(),
+        i.batch_no,
+        i.qty_before,
+        i.qty_after,
+        sign(i.qty_diff),
+      ],
+      narrow: {
+        title: `${i.product_name} ${i.strength || ''}`.trim(),
+        detail: `Batch ${i.batch_no} · ${i.qty_before} → ${i.qty_after}`,
+        amount: sign(i.qty_diff),
+      },
+    })),
+    totals: [['Value impact (cost)', `Rs. ${money(a.value_impact)}`, true]],
+    notes: null,
+    signatures: ['Prepared by', 'Approved by'],
+  }
+}
+// Customer payment receipt
+export function paymentDoc(p) {
+  return {
+    title: 'PAYMENT RECEIPT',
+    number: p.receipt_no,
+    location: p.branch?.name,
+    meta: [
+      ['Customer', `${p.customer?.name || '-'} (${p.customer?.code || ''})`],
+      ['Phone', p.customer?.phone || '-'],
+      ['Method', p.method],
+      ['Reference', p.reference || '-'],
+    ],
+    meta2: [['Date', dt(p.created_at)], ['Received by', p.user?.name || '-']],
+    columns: [{ label: 'Description' }, { label: 'Amount', align: 'right' }],
+    rows: [{
+      cells: ['Payment received on account', money(p.amount)],
+      narrow: { title: 'Payment received on account', detail: p.method, amount: money(p.amount) },
+    }],
+    totals: [
+      ['Paid', `Rs. ${money(p.amount)}`, true],
+      ['Balance due', `Rs. ${money(p.balance_after)}`],
+    ],
+    notes: p.notes || null,
+    signatures: ['Received by', 'Customer'],
+  }
+}

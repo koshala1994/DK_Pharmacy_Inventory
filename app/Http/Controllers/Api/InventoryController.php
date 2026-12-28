@@ -118,6 +118,7 @@ class InventoryController extends Controller
             'transfer_out' => 'Transfer out', 'transfer_in' => 'Transfer in',
             'transfer_return' => 'Transfer returned',
             'sale_return' => 'Sale return',
+            'adjustment' => 'Stock adjustment',
         ];
 
         $balance = $opening;

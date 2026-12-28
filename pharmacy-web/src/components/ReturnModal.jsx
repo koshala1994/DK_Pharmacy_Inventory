@@ -8,7 +8,9 @@ export default function ReturnModal({ sale, onClose, onDone }) {
   const [qty, setQty] = useState({})
   const [reason, setReason] = useState('')
   const [restock, setRestock] = useState(true)
-  const [method, setMethod] = useState(sale.payment_method)
+  const [method, setMethod] = useState(
+    sale.customer_id ? 'account' : sale.payment_method === 'credit' ? 'cash' : sale.payment_method
+  )
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
@@ -87,6 +89,8 @@ export default function ReturnModal({ sale, onClose, onDone }) {
                 <option value="card">Card</option>
                 <option value="bank">Bank</option>
                 <option value="other">Other</option>
+                  {sale.customer_id && 
+                  <option value="account">Customer account (හිඟය අඩු කරන්න)</option>}
               </select>
             </label>
           </div>

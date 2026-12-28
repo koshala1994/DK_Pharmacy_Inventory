@@ -16,6 +16,7 @@ class Sale extends Model
         'total' => 'decimal:2',
         'received_amount' => 'decimal:2',
         'change_amount' => 'decimal:2',
+        'credit_amount' => 'decimal:2',
         'rx_verified' => 'boolean',
     ];
 
@@ -23,4 +24,5 @@ class Sale extends Model
     public function branch() { return $this->belongsTo(Branch::class); }
     public function cashier() { return $this->belongsTo(User::class, 'user_id'); }
     public function terminal() { return $this->belongsTo(PosTerminal::class); }
+    public function customer() { return $this->belongsTo(Customer::class)->withTrashed(); }
 }
