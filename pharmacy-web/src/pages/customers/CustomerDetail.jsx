@@ -11,7 +11,8 @@ const fmt = (d) => (d ? new Date(d).toLocaleString() : '-')
 
 const TYPE = {
   sale_credit: 'Credit sale', payment: 'Payment received', sale_void: 'Sale voided',
-  sale_return: 'Return (to account)', adjustment: 'Adjustment',
+  sale_return: 'Return (to account)', adjustment: 'Adjustment', dist_invoice: 'Distribution invoice',
+  dist_return: 'Distribution return',
 }
 
 export default function CustomerDetail() {

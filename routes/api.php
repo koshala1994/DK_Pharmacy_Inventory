@@ -8,7 +8,7 @@ use App\Http\Controllers\Api\{
     SaleController, StockOverviewController, StockRequestController, StrengthController,
     SupplierController, TransferController, UserController, CompanyProfileController, 
     StockAdjustmentController, CustomerController, SupportProfileController,
-    SupportTicketController
+    SupportTicketController, DistributionOrderController, DistributionMasterController
 };
 use Illuminate\Support\Facades\Route;
 
@@ -181,6 +181,24 @@ Route::prefix('v1')->group(function () {
         Route::get('/notifications', [NotificationController::class, 'index']);
         Route::post('/notifications/read-all', [NotificationController::class, 'readAll']);
         Route::post('/notifications/{notification}/read', [NotificationController::class, 'read']);
+        // ---- Distribution ----
+        Route::get('/distribution/products', [DistributionOrderController::class, 'products'])->middleware('permission:distribution.order.create');
+        Route::get('/distribution/customers', [DistributionOrderController::class, 'customers'])->middleware('permission:distribution.order.create');
 
+        Route::get('/distribution/routes', [DistributionMasterController::class, 'routes'])->middleware('permission:distribution.order.view');
+        Route::post('/distribution/routes', [DistributionMasterController::class, 'storeRoute'])->middleware('permission:distribution.master.manage');
+        Route::put('/distribution/routes/{distRoute}', [DistributionMasterController::class, 'updateRoute'])->middleware('permission:distribution.master.manage');
+        Route::get('/distribution/vehicles', [DistributionMasterController::class, 'vehicles'])->middleware('permission:distribution.order.view');
+        Route::post('/distribution/vehicles', [DistributionMasterController::class, 'storeVehicle'])->middleware('permission:distribution.master.manage');
+        Route::put('/distribution/vehicles/{distVehicle}', [DistributionMasterController::class, 'updateVehicle'])->middleware('permission:distribution.master.manage');
+
+        Route::get('/distribution/orders', [DistributionOrderController::class, 'index'])->middleware('permission:distribution.order.view');
+        Route::post('/distribution/orders', [DistributionOrderController::class, 'store'])->middleware('permission:distribution.order.create');
+        Route::get('/distribution/orders/{distOrder}', [DistributionOrderController::class, 'show'])->middleware('permission:distribution.order.view');
+        Route::put('/distribution/orders/{distOrder}', [DistributionOrderController::class, 'update'])->middleware('permission:distribution.order.create');
+        Route::post('/distribution/orders/{distOrder}/dispatch', [DistributionOrderController::class, 'dispatchOrder'])->middleware('permission:distribution.order.dispatch');
+        Route::post('/distribution/orders/{distOrder}/deliver', [DistributionOrderController::class, 'deliver'])->middleware('permission:distribution.order.deliver');
+        Route::post('/distribution/orders/{distOrder}/return', [DistributionOrderController::class, 'returnOrder'])->middleware('permission:distribution.order.dispatch');
+        Route::post('/distribution/orders/{distOrder}/cancel', [DistributionOrderController::class, 'cancel'])->middleware('permission:distribution.order.cancel');
     });
 });

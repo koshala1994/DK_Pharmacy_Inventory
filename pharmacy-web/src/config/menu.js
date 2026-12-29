@@ -37,7 +37,10 @@ export const menu = [
   ]},
   { label: 'Customers', icon: Users, path: '/customers', perm: 'customers.customer.view' },
   { label: 'Suppliers', icon: Building2, path: '/suppliers', perm: 'suppliers.supplier.view' },
-  { label: 'Distribution', icon: Share2, path: '/distribution', perm: 'inventory.stock.transfer' },
+    { label: 'Distribution', icon: Truck, perm: 'distribution.order.view', children: [
+    { label: 'Orders', path: '/distribution/orders', perm: 'distribution.order.view' },
+    { label: 'Routes & Vehicles', path: '/distribution/masters', perm: 'distribution.order.view' },
+  ]},
   { label: 'Accounts', icon: Wallet, path: '/accounts', perm: 'accounts.account.view' },
   { label: 'Expenses', icon: Receipt, path: '/expenses', perm: 'accounts.expense.view' },
   { label: 'HR', icon: UserCog, path: '/hr', perm: 'hr.staff.view' },

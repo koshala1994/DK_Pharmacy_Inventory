@@ -34,6 +34,9 @@ import NewAdjustment from './pages/inventory/NewAdjustment'
 import Customers from './pages/customers/Customers'
 import CustomerDetail from './pages/customers/CustomerDetail'
 import CompanyProfile from './pages/settings/CompanyProfile'
+import DistOrders from './pages/distribution/Orders'
+import DistOrderForm from './pages/distribution/OrderForm'
+import DistMasters from './pages/distribution/Masters'
 
 // permission එක තියෙනවා නම් විතරක් page එක
 const guarded = (perm, path, element) => (
@@ -101,6 +104,11 @@ export default function App() {
             {guarded('settings.users.view', '/settings/users', <Users />)}
             {guarded('settings.roles.view', '/settings/roles', <Roles />)}
             {guarded('settings.company.view', '/settings/company', <CompanyProfile />)}
+
+            {guarded('distribution.order.view', '/distribution/orders', <DistOrders />)}
+            {guarded('distribution.order.create', '/distribution/orders/new', <DistOrderForm />)}
+            {guarded('distribution.order.create', '/distribution/orders/:id/edit', <DistOrderForm />)}
+            {guarded('distribution.order.view', '/distribution/masters', <DistMasters />)}
 
             {/* තාම හදලා නැති pages */}
             <Route path="/customers" element={P('Customers')} />

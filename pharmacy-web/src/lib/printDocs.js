@@ -172,3 +172,108 @@ export function paymentDoc(p) {
     signatures: ['Received by', 'Customer'],
   }
 }
+// ---- Distribution ----
+export function distInvoiceDoc(o) {
+  return {
+    title: 'DISTRIBUTION INVOICE',
+    number: o.invoice_no || o.order_no,
+    location: o.branch?.name,
+    meta: [
+      ['Customer', `${o.customer?.name || '-'} (${o.customer?.code || ''})`],
+      ['Phone', o.customer?.phone || '-'],
+      ['Address', o.customer?.address || '-'],
+      ['Order', o.order_no],
+    ],
+    meta2: [
+      ['Date', dt(o.dispatched_at || o.created_at)],
+      ['Payment', o.payment_type === 'credit' ? 'Credit' : 'Cash on delivery'],
+      ['Route', o.route?.name || '-'],
+      ['Vehicle', o.vehicle?.reg_no || '-'],
+    ],
+    columns: [
+      { label: '#' }, { label: 'Item' }, { label: 'Qty', align: 'right' },
+      { label: 'Price', align: 'right' }, { label: 'Disc %', align: 'right' }, { label: 'Amount', align: 'right' },
+    ],
+    rows: o.items.map((i, idx) => ({
+      cells: [
+        idx + 1, `${i.product_name} ${i.strength || ''}`.trim(), i.qty,
+        money(i.unit_price), Number(i.disc_percent) || 0, money(i.line_total),
+      ],
+      narrow: {
+        title: `${i.product_name} ${i.strength || ''}`.trim(),
+        detail: `${i.qty} × ${money(i.unit_price)}${Number(i.disc_percent) ? ` (-${Number(i.disc_percent)}%)` : ''}`,
+        amount: money(i.line_total),
+      },
+    })),
+    totals: [
+      ['Subtotal', money(o.subtotal)],
+      ['Discount', money(o.discount_total)],
+      ['Total', `Rs. ${money(o.total)}`, true],
+    ],
+    notes: o.notes || null,
+    signatures: ['Issued by', 'Received by (name / signature)'],
+  }
+}
+
+export function deliveryNoteDoc(o) {
+  const rows = o.dispatch_items || []
+  return {
+    title: 'DELIVERY NOTE',
+    number: o.invoice_no || o.order_no,
+    location: o.branch?.name,
+    meta: [
+      ['Customer', `${o.customer?.name || '-'} (${o.customer?.code || ''})`],
+      ['Phone', o.customer?.phone || '-'],
+      ['Address', o.customer?.address || '-'],
+    ],
+    meta2: [
+      ['Date', dt(o.dispatched_at || o.created_at)],
+      ['Route', o.route?.name || '-'],
+      ['Vehicle', o.vehicle?.reg_no || '-'],
+      ['Driver', o.driver_name || o.vehicle?.driver_name || '-'],
+    ],
+    columns: [
+      { label: '#' }, { label: 'Item' }, { label: 'Batch' }, { label: 'Expiry' }, { label: 'Qty', align: 'right' },
+    ],
+    rows: rows.map((i, idx) => ({
+      cells: [idx + 1, `${i.product_name} ${i.strength || ''}`.trim(), i.batch_no, i.expiry_date, i.qty],
+      narrow: {
+        title: `${i.product_name} ${i.strength || ''}`.trim(),
+        detail: `Batch ${i.batch_no} · Exp ${i.expiry_date}`,
+        amount: String(i.qty),
+      },
+    })),
+    totals: [['Total qty', String(rows.reduce((a, i) => a + Number(i.qty), 0)), true]],
+    notes: o.payment_type === 'cash' ? `Collect Rs. ${money(o.total)} on delivery.` : null,
+    signatures: ['Driver', 'Received by (name / signature)'],
+  }
+}
+export function deliverySheetDoc(rows, label) {
+  const total = rows.reduce((a, r) => a + Number(r.total), 0)
+  return {
+    title: 'DELIVERY SHEET',
+    number: label || '',
+    location: '',
+    meta: [['Orders', String(rows.length)]],
+    meta2: [['Printed', dt(new Date().toISOString())]],
+    columns: [
+      { label: '#' }, { label: 'Invoice' }, { label: 'Customer' }, { label: 'Address / Phone' },
+      { label: 'Amount', align: 'right' }, { label: 'Receiver sign' },
+    ],
+    rows: rows.map((r, idx) => ({
+      cells: [
+        idx + 1, r.invoice_no || r.order_no, r.customer?.name || '-',
+        `${r.customer?.address || ''} ${r.customer?.phone || ''}`.trim() || '-',
+        money(r.total), '',
+      ],
+      narrow: {
+        title: `${r.invoice_no || r.order_no} · ${r.customer?.name || '-'}`,
+        detail: `${r.customer?.address || ''} ${r.customer?.phone || ''}`.trim(),
+        amount: money(r.total),
+      },
+    })),
+    totals: [['Total', `Rs. ${money(total)}`, true]],
+    notes: null,
+    signatures: ['Dispatched by', 'Driver'],
+  }
+}
