@@ -37,6 +37,11 @@ import CompanyProfile from './pages/settings/CompanyProfile'
 import DistOrders from './pages/distribution/Orders'
 import DistOrderForm from './pages/distribution/OrderForm'
 import DistMasters from './pages/distribution/Masters'
+import AccAccounts from './pages/accounts/Accounts'
+import AccPayables from './pages/accounts/Payables'
+import AccExpenses from './pages/accounts/Expenses'
+import AccDayEnd from './pages/accounts/DayEnd'
+import AccProfitLoss from './pages/accounts/ProfitLoss'
 
 // permission එක තියෙනවා නම් විතරක් page එක
 const guarded = (perm, path, element) => (
@@ -109,6 +114,12 @@ export default function App() {
             {guarded('distribution.order.create', '/distribution/orders/new', <DistOrderForm />)}
             {guarded('distribution.order.create', '/distribution/orders/:id/edit', <DistOrderForm />)}
             {guarded('distribution.order.view', '/distribution/masters', <DistMasters />)}
+
+            {guarded('accounts.account.view', '/accounts', <AccAccounts />)}
+            {guarded('accounts.payable.view', '/accounts/payables', <AccPayables />)}
+            {guarded('accounts.expense.view', '/accounts/expenses', <AccExpenses />)}
+            {guarded('accounts.dayend.view', '/accounts/day-end', <AccDayEnd />)}
+            {guarded('reports.report.profit', '/accounts/profit-loss', <AccProfitLoss />)}
 
             {/* තාම හදලා නැති pages */}
             <Route path="/customers" element={P('Customers')} />

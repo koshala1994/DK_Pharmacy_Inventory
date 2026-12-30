@@ -8,7 +8,8 @@ use App\Http\Controllers\Api\{
     SaleController, StockOverviewController, StockRequestController, StrengthController,
     SupplierController, TransferController, UserController, CompanyProfileController, 
     StockAdjustmentController, CustomerController, SupportProfileController,
-    SupportTicketController, DistributionOrderController, DistributionMasterController
+    SupportTicketController, DistributionOrderController, DistributionMasterController,
+    AccountController, PayablesController, ExpenseController, DayEndController, AccountReportController
 };
 use Illuminate\Support\Facades\Route;
 
@@ -98,7 +99,6 @@ Route::prefix('v1')->group(function () {
         Route::get('/pos/catalog', [PosController::class, 'catalog'])->middleware('permission:pos.sale.create');
         Route::get('/pos/catalog/version', [PosController::class, 'catalogVersion'])->middleware('permission:pos.sale.create');
         Route::get('/pos/terminals', [PosTerminalController::class, 'forPos'])->middleware('permission:pos.sale.create');
-
         Route::get('/pos/draft', [PosDraftController::class, 'show'])->middleware('permission:pos.sale.create');
         Route::put('/pos/draft', [PosDraftController::class, 'save'])->middleware('permission:pos.sale.create');
         Route::delete('/pos/draft', [PosDraftController::class, 'clear'])->middleware('permission:pos.sale.create');
@@ -177,21 +177,42 @@ Route::prefix('v1')->group(function () {
         Route::post('/stock-requests/{stockRequest}/reject', [StockRequestController::class, 'reject'])->middleware('permission:inventory.request.handle');
         Route::post('/stock-requests/{stockRequest}/cancel', [StockRequestController::class, 'cancel'])->middleware('permission:inventory.request.cancel');
 
+        // ---- Accounts ---- (static routes {account} එකට උඩින්)
+        Route::get('/accounts/payables', [PayablesController::class, 'index'])->middleware('permission:accounts.payable.view');
+        Route::get('/accounts/payables/suppliers/{supplier}', [PayablesController::class, 'supplier'])->middleware('permission:accounts.payable.view');
+        Route::post('/accounts/payables/pay', [PayablesController::class, 'pay'])->middleware('permission:accounts.payable.pay');
+        Route::get('/accounts/expense-categories', [ExpenseController::class, 'categories'])->middleware('permission:accounts.expense.view|accounts.expense.create');
+        Route::post('/accounts/expense-categories', [ExpenseController::class, 'storeCategory'])->middleware('permission:accounts.expense.create');
+        Route::put('/accounts/expense-categories/{expenseCategory}', [ExpenseController::class, 'updateCategory'])->middleware('permission:accounts.expense.create');
+        Route::get('/accounts/expenses', [ExpenseController::class, 'index'])->middleware('permission:accounts.expense.view');
+        Route::post('/accounts/expenses', [ExpenseController::class, 'store'])->middleware('permission:accounts.expense.create');
+        Route::delete('/accounts/expenses/{expense}', [ExpenseController::class, 'destroy'])->middleware('permission:accounts.expense.delete');
+        Route::get('/accounts/day-end/preview', [DayEndController::class, 'preview'])->middleware('permission:accounts.dayend.view|accounts.dayend.close');
+        Route::post('/accounts/day-end/close', [DayEndController::class, 'close'])->middleware('permission:accounts.dayend.close');
+        Route::get('/accounts/day-end', [DayEndController::class, 'index'])->middleware('permission:accounts.dayend.view');
+        Route::get('/accounts/day-end/{dayEnd}', [DayEndController::class, 'show'])->middleware('permission:accounts.dayend.view');
+        Route::get('/accounts/profit-loss', [AccountReportController::class, 'profitLoss'])->middleware('permission:reports.report.profit');
+        Route::get('/accounts', [AccountController::class, 'index'])->middleware('permission:accounts.account.view');
+        Route::post('/accounts', [AccountController::class, 'store'])->middleware('permission:accounts.account.manage');
+        Route::post('/accounts/transfer', [AccountController::class, 'transfer'])->middleware('permission:accounts.account.manage');
+        Route::put('/accounts/{account}', [AccountController::class, 'update'])->middleware('permission:accounts.account.manage');
+        Route::get('/accounts/{account}/ledger', [AccountController::class, 'ledger'])->middleware('permission:accounts.account.view');
+        Route::post('/accounts/{account}/entry', [AccountController::class, 'entry'])->middleware('permission:accounts.account.manage');
+
         // ---- Notifications ---- (read-all {notification} එකට උඩින්)
         Route::get('/notifications', [NotificationController::class, 'index']);
         Route::post('/notifications/read-all', [NotificationController::class, 'readAll']);
         Route::post('/notifications/{notification}/read', [NotificationController::class, 'read']);
+
         // ---- Distribution ----
         Route::get('/distribution/products', [DistributionOrderController::class, 'products'])->middleware('permission:distribution.order.create');
         Route::get('/distribution/customers', [DistributionOrderController::class, 'customers'])->middleware('permission:distribution.order.create');
-
         Route::get('/distribution/routes', [DistributionMasterController::class, 'routes'])->middleware('permission:distribution.order.view');
         Route::post('/distribution/routes', [DistributionMasterController::class, 'storeRoute'])->middleware('permission:distribution.master.manage');
         Route::put('/distribution/routes/{distRoute}', [DistributionMasterController::class, 'updateRoute'])->middleware('permission:distribution.master.manage');
         Route::get('/distribution/vehicles', [DistributionMasterController::class, 'vehicles'])->middleware('permission:distribution.order.view');
         Route::post('/distribution/vehicles', [DistributionMasterController::class, 'storeVehicle'])->middleware('permission:distribution.master.manage');
         Route::put('/distribution/vehicles/{distVehicle}', [DistributionMasterController::class, 'updateVehicle'])->middleware('permission:distribution.master.manage');
-
         Route::get('/distribution/orders', [DistributionOrderController::class, 'index'])->middleware('permission:distribution.order.view');
         Route::post('/distribution/orders', [DistributionOrderController::class, 'store'])->middleware('permission:distribution.order.create');
         Route::get('/distribution/orders/{distOrder}', [DistributionOrderController::class, 'show'])->middleware('permission:distribution.order.view');

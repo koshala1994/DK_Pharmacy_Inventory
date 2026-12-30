@@ -75,8 +75,10 @@ return [
     ]],
 
     'accounts' => ['label' => 'Accounts & Expenses', 'groups' => [
-        'account' => ['label' => 'Accounts', 'actions' => ['view' => 'View', 'manage' => 'Manage']],
+        'account' => ['label' => 'Cash & Bank accounts', 'actions' => ['view' => 'View', 'manage' => 'Manage (create, deposit, withdraw, transfer)']],
+        'payable' => ['label' => 'Supplier payables', 'actions' => ['view' => 'View', 'pay' => 'Pay suppliers']],
         'expense' => ['label' => 'Expenses', 'actions' => ['view' => 'View', 'create' => 'Create', 'delete' => 'Delete']],
+        'dayend' => ['label' => 'Day end (cash up)', 'actions' => ['view' => 'View', 'close' => 'Close day / shift']],
     ]],
 
     'hr' => ['label' => 'HR', 'groups' => [

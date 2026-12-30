@@ -277,3 +277,69 @@ export function deliverySheetDoc(rows, label) {
     signatures: ['Dispatched by', 'Driver'],
   }
 }
+// ---- Accounts ----
+export function supplierPaymentDoc(p) {
+  return {
+    title: 'SUPPLIER PAYMENT VOUCHER',
+    number: p.payment_no,
+    location: p.branch?.name,
+    meta: [
+      ['Supplier', p.supplier?.name || '-'],
+      ['Method', p.method],
+      ['Reference', p.reference || '-'],
+      ['Paid from', p.account?.name || '-'],
+    ],
+    meta2: [['Date', p.paid_date], ['Prepared by', p.user?.name || '-']],
+    columns: [{ label: '#' }, { label: 'GRN' }, { label: 'Supplier invoice' }, { label: 'Paid', align: 'right' }],
+    rows: (p.items || []).map((i, idx) => ({
+      cells: [idx + 1, i.grn_no, i.invoice_no || '-', money(i.amount)],
+      narrow: { title: i.grn_no, detail: i.invoice_no || '', amount: money(i.amount) },
+    })),
+    totals: [
+      ['Total paid', `Rs. ${money(p.amount)}`, true],
+      ['Balance owed to supplier', `Rs. ${money(p.outstanding_after)}`],
+    ],
+    notes: p.notes || null,
+    signatures: ['Prepared by', 'Received by'],
+  }
+}
+
+export function dayEndDoc(d) {
+  const line = (label, v, sign = '') => ({
+    cells: [label, `${sign}${money(v)}`],
+    narrow: { title: label, detail: '', amount: `${sign}${money(v)}` },
+  })
+  return {
+    title: 'DAY END / CASH UP',
+    number: d.close_no,
+    location: d.branch?.name,
+    meta: [
+      ['Period from', dt(d.period_from)],
+      ['Period to', dt(d.period_to)],
+      ['Cash account', d.cash_account?.name || '-'],
+      ['Bank account', d.bank_account?.name || '-'],
+    ],
+    meta2: [['Date', d.business_date], ['Closed by', d.closer?.name || '-']],
+    columns: [{ label: 'Description' }, { label: 'Amount', align: 'right' }],
+    rows: [
+      line('Cash sales', d.cash_sales, '+ '),
+      line('Customer payments (cash)', d.customer_cash, '+ '),
+      line('Voided sales (cash)', d.void_cash, '− '),
+      line('Refunds (cash)', d.cash_refunds, '− '),
+      line('Card sales', d.card_sales),
+      line('Bank sales', d.bank_sales),
+      line('Other sales', d.other_sales),
+      line('Credit sales (not cash)', d.credit_sales),
+      line('Customer payments (card / bank)', d.customer_other),
+      line('Card / bank net (posted to bank account)', d.bank_net),
+    ],
+    totals: [
+      ['Cash balance before', money(d.cash_balance_before)],
+      ['Net cash this period', money(d.expected_cash)],
+      ['Counted cash', money(d.counted_cash)],
+      ['Variance (over + / short −)', money(d.variance), true],
+    ],
+    notes: d.notes || null,
+    signatures: ['Cashier', 'Manager'],
+  }
+}
