@@ -9,7 +9,8 @@ use App\Http\Controllers\Api\{
     SupplierController, TransferController, UserController, CompanyProfileController, 
     StockAdjustmentController, CustomerController, SupportProfileController,
     SupportTicketController, DistributionOrderController, DistributionMasterController,
-    AccountController, PayablesController, ExpenseController, DayEndController, AccountReportController
+    AccountController, PayablesController, ExpenseController, DayEndController, AccountReportController,
+    StaffController, AttendanceController, AdvanceController, PayrollController
 };
 use Illuminate\Support\Facades\Route;
 
@@ -198,6 +199,26 @@ Route::prefix('v1')->group(function () {
         Route::put('/accounts/{account}', [AccountController::class, 'update'])->middleware('permission:accounts.account.manage');
         Route::get('/accounts/{account}/ledger', [AccountController::class, 'ledger'])->middleware('permission:accounts.account.view');
         Route::post('/accounts/{account}/entry', [AccountController::class, 'entry'])->middleware('permission:accounts.account.manage');
+
+        // ---- HR ----
+        Route::get('/hr/staff', [StaffController::class, 'index'])->middleware('permission:hr.staff.view');
+        Route::post('/hr/staff', [StaffController::class, 'store'])->middleware('permission:hr.staff.manage');
+        Route::get('/hr/staff/{employee}', [StaffController::class, 'show'])->middleware('permission:hr.staff.view');
+        Route::put('/hr/staff/{employee}', [StaffController::class, 'update'])->middleware('permission:hr.staff.manage');
+        Route::get('/hr/attendance', [AttendanceController::class, 'sheet'])->middleware('permission:hr.attendance.view');
+        Route::get('/hr/attendance/summary', [AttendanceController::class, 'summary'])->middleware('permission:hr.attendance.view');
+        Route::post('/hr/attendance', [AttendanceController::class, 'save'])->middleware('permission:hr.attendance.mark');
+        Route::get('/hr/advances', [AdvanceController::class, 'index'])->middleware('permission:hr.advance.view');
+        Route::post('/hr/advances', [AdvanceController::class, 'store'])->middleware('permission:hr.advance.manage');
+        Route::post('/hr/advances/{staffAdvance}/cancel', [AdvanceController::class, 'cancel'])->middleware('permission:hr.advance.manage');
+        Route::get('/hr/payroll', [PayrollController::class, 'index'])->middleware('permission:hr.payroll.view');
+        Route::post('/hr/payroll/generate', [PayrollController::class, 'generate'])->middleware('permission:hr.payroll.prepare');
+        Route::get('/hr/payroll/{payrollRun}', [PayrollController::class, 'show'])->middleware('permission:hr.payroll.view');
+        Route::put('/hr/payroll/{payrollRun}/lines/{payrollLine}', [PayrollController::class, 'updateLine'])->middleware('permission:hr.payroll.prepare');
+        Route::post('/hr/payroll/{payrollRun}/finalize', [PayrollController::class, 'finalize'])->middleware('permission:hr.payroll.prepare');
+        Route::post('/hr/payroll/{payrollRun}/pay', [PayrollController::class, 'pay'])->middleware('permission:hr.payroll.pay');
+        Route::post('/hr/payroll/{payrollRun}/remit', [PayrollController::class, 'remit'])->middleware('permission:hr.payroll.pay');
+        Route::delete('/hr/payroll/{payrollRun}', [PayrollController::class, 'destroy'])->middleware('permission:hr.payroll.prepare');
 
         // ---- Notifications ---- (read-all {notification} එකට උඩින්)
         Route::get('/notifications', [NotificationController::class, 'index']);

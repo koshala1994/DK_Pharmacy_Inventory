@@ -12,6 +12,8 @@ const TYPE = {
   transfer_in: 'Transfer in', transfer_out: 'Transfer out', supplier_payment: 'Supplier payment',
   expense: 'Expense', expense_reversal: 'Expense reversed', dayend_cash: 'Day end (cash)',
   dayend_bank: 'Day end (card / bank)', cash_variance: 'Cash over / short',
+  staff_advance: 'Staff advance', staff_advance_reversal: 'Staff advance reversed',
+  payroll: 'Payroll (salaries)', epf_etf: 'EPF / ETF remittance',
 }
 
 function Modal({ title, onClose, children, wide }) {

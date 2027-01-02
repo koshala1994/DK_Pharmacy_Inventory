@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\DistDispatchItem;
 use App\Models\DistOrder;
 use App\Models\Expense;
+use App\Models\PayrollRun;
 use App\Models\Purchase;
 use App\Models\Sale;
 use App\Models\SaleItem;
@@ -58,12 +59,21 @@ class AccountReportController extends Controller
         $gross = $revenue - $cogs;
 
         // ---- Expenses ----
-        $exp = $scope(Expense::whereDate('expense_date', '>=', $from)->whereDate('expense_date', '<=', $to))
+        $exp = $scope(Expense::whereDate('expense_date', '>=', $from)->whereDate('expense_date', '<=', $to), 'expenses.branch_id')
             ->join('expense_categories', 'expense_categories.id', '=', 'expenses.category_id')
             ->selectRaw('expense_categories.name as category, sum(expenses.amount) as total')
             ->groupBy('expense_categories.name')->orderByDesc('total')->get()
             ->map(fn ($r) => ['category' => $r->category, 'total' => round((float) $r->total, 2)]);
         $expenseTotal = (float) $exp->sum('total');
+
+        // ---- Payroll (HR): finalize කරපු runs, මාසය range එකට අයිති ඒවා ----
+        $runs = PayrollRun::whereIn('status', ['finalized', 'paid'])
+            ->where('month', '>=', substr($from, 0, 7))->where('month', '<=', substr($to, 0, 7));
+        if (!$all) $runs->where('branch_id', $b);
+        $payGross = (float) (clone $runs)->sum('gross_total');
+        $payEpf = (float) (clone $runs)->sum('epf_employer_total');
+        $payEtf = (float) (clone $runs)->sum('etf_total');
+        $payrollTotal = $payGross + $payEpf + $payEtf;
 
         // ---- Snapshot ----
         $payables = Purchase::whereIn('payment_status', ['unpaid', 'partial'])
@@ -82,7 +92,8 @@ class AccountReportController extends Controller
             'gross_profit' => $r($gross),
             'gross_margin' => $revenue > 0 ? round($gross / $revenue * 100, 1) : 0,
             'expenses' => ['items' => $exp, 'total' => $r($expenseTotal)],
-            'net_profit' => $r($gross - $expenseTotal),
+            'payroll' => ['gross' => $r($payGross), 'employer_epf' => $r($payEpf), 'etf' => $r($payEtf), 'total' => $r($payrollTotal)],
+            'net_profit' => $r($gross - $expenseTotal - $payrollTotal),
             'position' => [
                 'receivables' => $r(Customer::where('balance', '>', 0)->sum('balance')),
                 'payables' => $r($payables),

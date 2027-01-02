@@ -64,6 +64,11 @@ export default function ProfitLoss() {
             {d.expenses.items.length === 0 && <div className="pl-5 text-slate-400 py-1">Expenses නැහැ.</div>}
             {d.expenses.items.map((e) => <L key={e.category} label={e.category} value={e.total} indent />)}
             <L label="Total expenses" value={d.expenses.total} bold neg />
+            <div className="font-semibold text-slate-500 mt-5 mb-1">PAYROLL (HR)</div>
+            <L label="Gross salaries" value={d.payroll?.gross} indent />
+            <L label="Employer EPF (12%)" value={d.payroll?.employer_epf} indent />
+            <L label="Employer ETF (3%)" value={d.payroll?.etf} indent />
+            <L label="Total payroll cost" value={d.payroll?.total} bold neg />
 
             <L label="NET PROFIT" value={d.net_profit} bold big />
             <div className="text-xs text-slate-400 mt-3">Discounts given: {money(d.revenue.discounts_given)} (revenue එකෙන් දැනටමත් අඩු කරලා)</div>

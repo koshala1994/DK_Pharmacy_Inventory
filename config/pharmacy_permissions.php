@@ -82,7 +82,10 @@ return [
     ]],
 
     'hr' => ['label' => 'HR', 'groups' => [
-        'staff' => ['label' => 'Staff', 'actions' => ['view' => 'View', 'manage' => 'Manage']],
+        'staff' => ['label' => 'Staff', 'actions' => ['view' => 'View', 'manage' => 'Manage (add, edit, resign)']],
+        'attendance' => ['label' => 'Attendance', 'actions' => ['view' => 'View', 'mark' => 'Mark attendance']],
+        'advance' => ['label' => 'Salary advances', 'actions' => ['view' => 'View', 'manage' => 'Issue / cancel advances']],
+        'payroll' => ['label' => 'Payroll', 'actions' => ['view' => 'View', 'prepare' => 'Generate / edit / finalize', 'pay' => 'Pay salaries & EPF/ETF']],
     ]],
 
     'reports' => ['label' => 'Reports', 'groups' => [

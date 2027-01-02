@@ -343,3 +343,72 @@ export function dayEndDoc(d) {
     signatures: ['Cashier', 'Manager'],
   }
 }
+
+// ---- HR ----
+export function payslipDoc(l, run) {
+  const row = (label, earn, ded) => ({
+    cells: [label, earn == null ? '' : money(earn), ded == null ? '' : money(ded)],
+    narrow: { title: label, detail: earn != null ? 'Earning' : 'Deduction', amount: money(earn ?? ded) },
+  })
+  const n = (v) => Number(v) || 0
+  const rows = [row('Basic salary', l.basic, null)]
+  if (n(l.allowance)) rows.push(row('Fixed allowance', l.allowance, null))
+  if (n(l.ot_amount)) rows.push(row(`Overtime (${n(l.ot_hours)} h)`, l.ot_amount, null))
+  if (n(l.extra_allowance)) rows.push(row('Other additions', l.extra_allowance, null))
+  if (n(l.no_pay_deduction)) rows.push(row(`No-pay (${n(l.no_pay_days)} days)`, null, l.no_pay_deduction))
+  if (n(l.epf_employee)) rows.push(row('EPF (employee 8%)', null, l.epf_employee))
+  if (n(l.advance_deduction)) rows.push(row('Salary advance recovery', null, l.advance_deduction))
+  if (n(l.other_deductions)) rows.push(row('Other deductions', null, l.other_deductions))
+
+  const earnings = n(l.basic) + n(l.allowance) + n(l.ot_amount) + n(l.extra_allowance)
+  const deductions = n(l.no_pay_deduction) + n(l.epf_employee) + n(l.advance_deduction) + n(l.other_deductions)
+
+  return {
+    title: 'PAY SLIP',
+    number: `${run.month} · ${l.emp_code}`,
+    location: run.branch?.name,
+    meta: [
+      ['Employee', l.emp_name], ['Designation', l.designation || '-'],
+      ['EPF no', l.epf_no || '-'], ['Payroll', run.run_no],
+    ],
+    meta2: [['Month', run.month], ['Status', run.status]],
+    columns: [{ label: 'Description' }, { label: 'Earnings', align: 'right' }, { label: 'Deductions', align: 'right' }],
+    rows,
+    totals: [
+      ['Total earnings', money(earnings)],
+      ['Total deductions', money(deductions)],
+      ['NET PAY', `Rs. ${money(l.net)}`, true],
+    ],
+    notes: l.epf_applicable
+      ? `Employer contributions (not deducted): EPF 12% Rs. ${money(l.epf_employer)} · ETF 3% Rs. ${money(l.etf)}`
+      : null,
+    signatures: ['Prepared by', 'Employee'],
+  }
+}
+
+export function payrollSheetDoc(run) {
+  return {
+    title: 'PAYROLL SHEET',
+    number: `${run.month} · ${run.run_no}`,
+    location: run.branch?.name,
+    meta: [['Employees', String(run.lines.length)], ['Status', run.status]],
+    meta2: [['Month', run.month]],
+    columns: [
+      { label: '#' }, { label: 'Employee' }, { label: 'Gross', align: 'right' }, { label: 'EPF 8%', align: 'right' },
+      { label: 'Advance', align: 'right' }, { label: 'Other', align: 'right' }, { label: 'Net', align: 'right' }, { label: 'Signature' },
+    ],
+    rows: run.lines.map((l, i) => ({
+      cells: [i + 1, `${l.emp_name} (${l.emp_code})`, money(l.gross), money(l.epf_employee),
+        money(l.advance_deduction), money(l.other_deductions), money(l.net), ''],
+      narrow: { title: `${l.emp_name} (${l.emp_code})`, detail: `Gross ${money(l.gross)}`, amount: money(l.net) },
+    })),
+    totals: [
+      ['Total gross', money(run.gross_total)],
+      ['Total EPF 8%', money(run.epf_employee_total)],
+      ['Total net pay', `Rs. ${money(run.net_total)}`, true],
+      ['Employer EPF 12% + ETF 3%', money(Number(run.epf_employer_total) + Number(run.etf_total))],
+    ],
+    notes: null,
+    signatures: ['Prepared by', 'Approved by'],
+  }
+}
