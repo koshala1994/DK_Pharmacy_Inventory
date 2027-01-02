@@ -145,11 +145,6 @@ export default function App() {
             {guarded('hr.payroll.view', '/hr/payroll', <HrPayroll />)}
 
             {/* තාම හදලා නැති pages */}
-            <Route path="/customers" element={P('Customers')} />
-            <Route path="/distribution" element={P('Distribution')} />
-            <Route path="/accounts" element={P('Accounts')} />
-            <Route path="/expenses" element={P('Expenses')} />
-            <Route path="/hr" element={P('HR')} />
             <Route path="/reports" element={P('Reports')} />
             <Route path="/settings/general" element={P('General settings')} />
             <Route path="/inventory/adjustments" element={P('Stock Adjustments')} />
